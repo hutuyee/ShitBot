@@ -4,10 +4,10 @@
 
 A OneBot v11 plugin that connects Minecraft servers to QQ groups. It provides account binding, chat forwarding, online status images, inventory queries, TPS queries, controlled QQ command shortcuts, and an optional advanced image template system.
 
-Supports Spigot/Paper/Folia, BungeeCord, Velocity, and Nukkit-MOT. Use [LuckyLilliaBot](https://github.com/LLOneBot/LuckyLilliaBot) or another implementation compatible with OneBot v11 forward WebSocket.
+Supports Spigot/Paper/Folia, BungeeCord, Velocity, and Nukkit-MOT. New users are encouraged to use [SnowLuma](https://github.com/SnowLuma/SnowLuma), or another implementation compatible with OneBot v11 forward WebSocket. [LLBot (LuckyLilliaBot)](https://github.com/LLOneBot/LuckyLilliaBot) no longer accepts new user registrations; users with a working setup can continue to use it as a compatibility option.
 
 > [!WARNING]
-> Please do not ask for ShitBot support in LLBot groups.
+> Please do not discuss ShitBot or request usage or troubleshooting support in the social groups of SnowLuma, LLBot, or other third-party projects, to avoid violating their group rules. Report ShitBot-related issues through this project's [GitHub Issues](https://github.com/hutuyee/ShitBot/issues).
 >
 > This plugin was developed with AI assistance. Please report any defects.
 

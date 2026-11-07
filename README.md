@@ -4,11 +4,11 @@
 
 连接 Minecraft 服务器与 QQ 群的 OneBot v11 插件，提供账号绑定、群服互通、在线状态图片、背包查询、TPS 查询、受控的 QQ 快捷命令，以及可选的高级图片模板系统。
 
-支持 Spigot/Paper/Folia、BungeeCord、Velocity 和 Nukkit-MOT。OneBot 实现可以使用 [LuckyLilliaBot](https://github.com/LLOneBot/LuckyLilliaBot) 或其他兼容 OneBot v11 正向 WebSocket 的实现。
+支持 Spigot/Paper/Folia、BungeeCord、Velocity 和 Nukkit-MOT。新用户推荐使用 [SnowLuma](https://github.com/SnowLuma/SnowLuma)，也可以选择其他兼容 OneBot v11 正向 WebSocket 的实现。[LLBot（LuckyLilliaBot）](https://github.com/LLOneBot/LuckyLilliaBot) 已不再开放新用户注册；已有可用环境的用户仍可将其作为兼容选项。
 
 > [!Warning]
 > 
-> 请勿在 LLBot 群内讨论本插件的使用问题。
+> 请勿在 SnowLuma、LLBot 等第三方项目的社交群中讨论 ShitBot 项目或寻求使用、排障支持，以免违反群规。ShitBot 相关问题请通过本项目的 [GitHub Issues](https://github.com/hutuyee/ShitBot/issues) 反馈。
 > 
 > 本插件由AI辅助完成，如有缺陷可提出
 > 
