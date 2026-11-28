@@ -97,7 +97,7 @@ public class QqMessageCodecTest {
         assertTrue(context.isExpired(message.getCreatedAt() + 60L * 60L * 1000L));
     }
 
-    @Test public void recognizesOwnMentionAndSlashWithoutStrippingOtherUsersMentions() {
+    @Test public void recognizesOwnMentionAndSlashWithoutStrippingOtherUsersMentions() throws IOException {
         JsonObject data = group();
         data.addProperty("content", " <@!bot> /allowshitbot ");
         data.getAsJsonObject("author").addProperty("member_role", "owner");
