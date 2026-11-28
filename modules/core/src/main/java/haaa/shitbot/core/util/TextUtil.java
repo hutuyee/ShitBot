@@ -18,6 +18,11 @@ public final class TextUtil {
         return qqId != null && QQ_ID.matcher(qqId.trim()).matches();
     }
 
+    public static boolean isValidBindingId(String identity) {
+        return isValidQqId(identity) || (identity != null
+                && haaa.shitbot.core.bot.BotIdentity.isOfficial(identity.trim()));
+    }
+
     public static String color(String text) {
         if (text == null) {
             return "";

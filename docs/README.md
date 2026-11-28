@@ -4,6 +4,7 @@
 
 ## 安装和日常使用
 
+- [官方机器人与双平台绑定](qq-official.md)：OpenAPI v2、两种绑定和按玩家设置进服规则。
 - [安装与部署](installation.md)：选择平台 JAR、首次启动和部署方式。
 - [配置说明](configuration.md)：`config.yml` 与 `commands.yml` 的主要配置。
 - [命令与权限](commands.md)：管理命令、QQ 群指令、快捷命令和权限检查。

@@ -48,6 +48,11 @@ final class RuntimeApi implements ShitBotApi, AutoCloseable {
         return ready(() -> runtime.getBindingService().findAllByQqId(qqId).thenApply(RuntimeApi::bindings));
     }
 
+    @Override public CompletableFuture<List<PlayerBinding>> getBindings(String playerName) {
+        return ready(() -> runtime.getBindingService().findAllByPlayerName(playerName)
+                .thenApply(RuntimeApi::bindings));
+    }
+
     @Override public CompletableFuture<List<PlayerBinding>> getWhitelist(int offset, int limit) {
         return ready(() -> runtime.getBindingService().listWhitelist(offset, limit).thenApply(RuntimeApi::bindings));
     }
@@ -63,6 +68,11 @@ final class RuntimeApi implements ShitBotApi, AutoCloseable {
     @Override public CompletableFuture<BindingResult> bind(String playerName, String qqId, String verificationCode) {
         return ready(() -> runtime.getBindingService().bind(playerName, qqId, verificationCode)
                 .thenApply(RuntimeApi::result));
+    }
+
+    @Override public CompletableFuture<String> issueBindingCode(String playerName) {
+        return ready(() -> runtime.getBindingService().issueCode(playerName).thenApply(
+                haaa.shitbot.core.database.IssuedBindCode::getCode));
     }
 
     @Override public CompletableFuture<Optional<PlayerBinding>> removeWhitelist(String playerName) {
@@ -108,7 +118,7 @@ final class RuntimeApi implements ShitBotApi, AutoCloseable {
     @Override public CompletableFuture<InventoryImageResult> renderInventoryImageForQq(String qqId,
                                                                                        String playerName) {
         return imageOperation(() -> {
-            if (!TextUtil.isValidQqId(qqId)) throw new IllegalArgumentException("Invalid QQ number");
+            if (!TextUtil.isValidBindingId(qqId)) throw new IllegalArgumentException("Invalid QQ number");
             String player = playerName == null || playerName.trim().isEmpty() ? null : playerName(playerName);
             return runtime.getInventoryService().queryForQq(qqId.trim(), player).thenApply(RuntimeApi::inventory);
         });

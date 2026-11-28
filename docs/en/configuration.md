@@ -15,6 +15,8 @@ Every startup and `/shitbot reload` completes `config.yml`, `commands.yml`, both
 
 The selected custom language is completed from the data directory's `lang/zh_CN.yml`, and selected custom image themes from `templates/default.yml`. Missing selected files are also created. Added fields become editable values in those files. See [Image templates](image-templates.md#template-directory) for recovery of the default advanced template draft.
 
+Official QQ credentials, adapter selection (`onebot` / `qq-official` / `both`) and `binding.login-platform` are documented in [official bots and dual-platform binding](qq-official.md). The existing `onebot.commands` switches are shared by both adapters.
+
 ## Automatic configuration backups
 
 Spigot, BungeeCord, Velocity, and Nukkit automatically preserve old configuration in `config-backups/` inside the plugin data directory. No additional setting is required:
@@ -339,3 +341,7 @@ Use `|` for YAML multiline messages and keep indentation consistent. Do not dele
 - The authenticated BungeeCord/Velocity-to-Spigot channel.
 
 Built-in TPS and `luckperms-editor` aliases and replies are in the language file. For a new shortcut, you can put fallback `aliases`, `message`, and `failed` fields in `commands.yml`, or define them under `console.shortcuts.<name>` in the language file. See [Commands and permissions](commands.md) and [Proxies and backend servers](proxy-backend.md).
+
+## allowshitbot
+
+Only the current group owner can send `allowshitbot` or `/allowshitbot` to save and activate this group's allowlist entry. Official bots check the message sender's `author.member_role=owner` and normally require mentioning the bot; OneBot checks `sender.role=owner`. Administrators, ordinary members, missing or unknown roles, and direct messages cannot enroll groups. Enrollment grants no game commands. See [group enrollment](qq-official.md).

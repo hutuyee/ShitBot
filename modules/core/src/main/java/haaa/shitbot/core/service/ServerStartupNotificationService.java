@@ -1,7 +1,7 @@
 package haaa.shitbot.core.service;
 
 import haaa.shitbot.core.config.Settings;
-import haaa.shitbot.core.onebot.OneBotClient;
+import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 
@@ -15,10 +15,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Sends one configured startup notice after OneBot becomes available. */
 public final class ServerStartupNotificationService {
-    private final Settings.OneBot oneBotSettings;
     private final Settings.ServerStartupNotice noticeSettings;
     private final PlatformBridge platform;
-    private final OneBotClient client;
+    private final BotClient client;
     private final AtomicBoolean closed = new AtomicBoolean();
     private final State state;
 
@@ -26,7 +25,7 @@ public final class ServerStartupNotificationService {
     public static final class State {
         private final AtomicBoolean flushing = new AtomicBoolean();
         private final AtomicBoolean reconnectWhileFlushing = new AtomicBoolean();
-        private final Set<Long> deliveredGroups = Collections.synchronizedSet(new HashSet<Long>());
+        private final Set<String> deliveredGroups = Collections.synchronizedSet(new HashSet<String>());
         private volatile String pendingServerName;
         private final java.util.concurrent.atomic.AtomicReference<ServerStartupNotificationService> activeService =
                 new java.util.concurrent.atomic.AtomicReference<ServerStartupNotificationService>();
@@ -34,13 +33,12 @@ public final class ServerStartupNotificationService {
 
     public ServerStartupNotificationService(Settings settings,
                                             PlatformBridge platform,
-                                            OneBotClient client) {
+                                            BotClient client) {
         this(settings, platform, client, new State());
     }
 
     public ServerStartupNotificationService(Settings settings, PlatformBridge platform,
-                                            OneBotClient client, State state) {
-        this.oneBotSettings = settings.getOneBot();
+                                            BotClient client, State state) {
         this.noticeSettings = settings.getOneBot().getServerStartupNotice();
         this.platform = platform;
         this.client = client;
@@ -54,9 +52,9 @@ public final class ServerStartupNotificationService {
         state.activeService.set(this);
         state.pendingServerName = cleanServerName(serverName);
         state.deliveredGroups.clear();
-        List<Long> groups = targetGroups();
+        List<String> groups = targetGroups();
         if (groups.isEmpty()) {
-            platform.warn("Server startup notice is enabled, but onebot.allowed-group-ids is empty; "
+            platform.warn("Server startup notice is enabled, but the active bot target-group lists are empty; "
                     + "there is no explicit group to notify.");
             return;
         }
@@ -82,13 +80,13 @@ public final class ServerStartupNotificationService {
             return;
         }
         state.reconnectWhileFlushing.set(false);
-        final List<Long> remaining = new ArrayList<Long>();
-        final List<Long> targetGroups = targetGroups();
+        final List<String> remaining = new ArrayList<String>();
+        final List<String> targetGroups = targetGroups();
         if (targetGroups.isEmpty()) {
             state.flushing.set(false);
             return;
         }
-        for (Long groupId : targetGroups) {
+        for (String groupId : targetGroups) {
             if (!state.deliveredGroups.contains(groupId)) {
                 remaining.add(groupId);
             }
@@ -102,8 +100,8 @@ public final class ServerStartupNotificationService {
 
         final String message = formatMessage(serverName);
         List<CompletableFuture<?>> sends = new ArrayList<CompletableFuture<?>>(remaining.size());
-        for (final Long groupId : remaining) {
-            CompletableFuture<?> send = client.sendGroupText(groupId.longValue(), message, null)
+        for (final String groupId : remaining) {
+            CompletableFuture<?> send = client.sendGroupText(groupId, message, null)
                     .thenRun(new Runnable() {
                         @Override
                         public void run() {
@@ -140,14 +138,8 @@ public final class ServerStartupNotificationService {
                 .replace("%platform%", platform.getPlatformName());
     }
 
-    private List<Long> targetGroups() {
-        Set<Long> valid = new java.util.LinkedHashSet<Long>();
-        for (Long groupId : oneBotSettings.getAllowedGroupIds()) {
-            if (groupId != null && groupId.longValue() > 0L) {
-                valid.add(groupId);
-            }
-        }
-        return new ArrayList<Long>(valid);
+    private List<String> targetGroups() {
+        return client.getTargetGroupIds();
     }
 
     private String cleanServerName(String serverName) {

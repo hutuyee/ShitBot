@@ -4,6 +4,7 @@
 
 ## Installation and everyday use
 
+- [Official bots and dual-platform binding](qq-official.md): OpenAPI v2, independent owners and login policies.
 - [Installation and deployment](installation.md): platform JARs, first startup, and deployment options.
 - [Configuration](configuration.md): key settings in `config.yml` and `commands.yml`.
 - [Commands and permissions](commands.md): admin commands, QQ commands, shortcuts, and permission checks.

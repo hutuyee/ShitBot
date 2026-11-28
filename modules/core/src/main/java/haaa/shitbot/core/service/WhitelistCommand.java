@@ -27,6 +27,12 @@ public final class WhitelistCommand {
     private static CompletableFuture<String> dispatch(ShitBotApi api, Translations text, String[] args) {
         if (args.length < 2) return CompletableFuture.completedFuture(text.get("admin.whitelist.usage"));
         String action = args[1].toLowerCase(Locale.ROOT);
+        if ("code".equals(action) && args.length >= 3) {
+            String player = join(args, 2);
+            if (!TextUtil.isValidPlayerName(player)) throw new IllegalArgumentException("Invalid player");
+            return api.issueBindingCode(player).thenApply(code -> text.format(
+                    "admin.whitelist.code", "%player%", player, "%code%", code));
+        }
         if ("add".equals(action) && args.length >= 4) {
             String qq = "-".equals(args[2]) ? null : args[2];
             return api.addWhitelist(join(args, 3), qq).thenApply(result -> text.get(
@@ -37,11 +43,10 @@ public final class WhitelistCommand {
                     ? "admin.whitelist.removed" : "admin.whitelist.not-found"));
         }
         if ("get".equals(action) && args.length >= 3) {
-            return api.getBinding(join(args, 2)).thenApply(value -> value.isPresent()
-                    ? describe(value.get(), text) : text.get("admin.whitelist.not-found"));
+            return api.getBindings(join(args, 2)).thenApply(values -> describe(values, text));
         }
         if (("qq".equals(action) || "remove-qq".equals(action)) && args.length == 3) {
-            if (!TextUtil.isValidQqId(args[2])) throw new IllegalArgumentException("Invalid QQ");
+            if (!TextUtil.isValidBindingId(args[2])) throw new IllegalArgumentException("Invalid QQ");
             return "qq".equals(action)
                     ? api.getBindingsByQq(args[2]).thenApply(values -> describe(values, text))
                     : api.removeBindingsByQq(args[2]).thenApply(values -> text.format(
@@ -68,6 +73,7 @@ public final class WhitelistCommand {
 
     private static String describe(PlayerBinding binding, Translations text) {
         return text.format("admin.whitelist.entry", "%player%", binding.getPlayerName(),
+                "%platform%", binding.getPlatform(),
                 "%qq%", binding.getQqId().orElse(text.get("admin.whitelist.no-qq")));
     }
 

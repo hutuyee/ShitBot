@@ -13,7 +13,14 @@ public interface ShitBotApi {
     /** Administrative lookup, including entries without a QQ owner. */
     CompletableFuture<Optional<PlayerBinding>> getBinding(String playerName);
 
-    /** All characters owned by a valid QQ number. Blank/invalid QQ numbers return no entries. */
+    /** Both independent platform bindings for this exact player name. */
+    default CompletableFuture<List<PlayerBinding>> getBindings(String playerName) {
+        return getBinding(playerName).thenApply(value -> value.isPresent()
+                ? java.util.Collections.singletonList(value.get())
+                : java.util.Collections.<PlayerBinding>emptyList());
+    }
+
+    /** All characters owned by a QQ number or namespaced official identity. Invalid IDs return no entries. */
     CompletableFuture<List<PlayerBinding>> getBindingsByQq(String qqId);
 
     /** Administrative listing in insertion order. Offset >= 0, limit from 1 to 100. */
@@ -32,7 +39,17 @@ public interface ShitBotApi {
     /** Normal QQ binding with the same verification-code and rate-limit rules as chat. */
     CompletableFuture<BindingResult> bind(String playerName, String qqId, String verificationCode);
 
-    /** Removes one exact player entry and schedules disconnection of that player. */
+    /**
+     * Issues a code even if another platform is already bound. Administrative operation:
+     * calling plugins must authorize the request and deliver the code only to its intended owner.
+     */
+    default CompletableFuture<String> issueBindingCode(String playerName) {
+        CompletableFuture<String> unavailable = new CompletableFuture<String>();
+        unavailable.completeExceptionally(new UnsupportedOperationException("Binding codes are unavailable"));
+        return unavailable;
+    }
+
+    /** Removes both platform associations for one exact player and schedules disconnection. */
     CompletableFuture<Optional<PlayerBinding>> removeWhitelist(String playerName);
 
     /** Removes all entries for this QQ and schedules disconnection of their players. */

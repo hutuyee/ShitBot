@@ -2,7 +2,7 @@
 
 **简体中文** | [English](en/database.md)
 
-ShitBot 支持 SQLite 和 MySQL，所有平台使用相同的数据表结构。当前 schema 版本为 7；个人资料的累计在线时长保存在 `shitbot_player_stats` 表中。
+ShitBot 支持 SQLite 和 MySQL，所有平台使用相同的数据表结构。当前 schema 版本为 8；个人资料的累计在线时长保存在 `shitbot_player_stats` 表中。
 
 ## 选择数据库
 
@@ -134,3 +134,7 @@ ShitBot 会优先复用运行环境提供的 JDBC 驱动。缺少所需驱动时
 - SQLite 必须停服后复制；
 - 同时保存当前 `config.yml` 和 `commands.yml`；
 - 不要把包含密码、Token 或玩家数据的备份提交到 Git。
+
+## schema v8 的平台绑定
+
+绑定唯一约束为 `(player_name, platform)`。原记录保留为 `onebot`，官方身份使用独立的字符串命名空间，不会覆盖或推算真实 QQ。MySQL 的账号与错误尝试字段扩展至 191 个 ASCII 字符，并按大小写精确匹配。升级前备份，并将共享数据库的全部实例一起升级；不要再接入 schema v7 的旧版插件。详见[官方机器人与双平台绑定](qq-official.md)。

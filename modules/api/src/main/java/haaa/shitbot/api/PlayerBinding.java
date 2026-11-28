@@ -23,6 +23,10 @@ public final class PlayerBinding {
     public String getPlayerName() { return playerName; }
     public Optional<String> getPlayerUuid() { return optional(playerUuid); }
     public Optional<String> getQqId() { return optional(qqId); }
+    /** onebot, qq-official, or whitelist for an entry without an account owner. */
+    public String getPlatform() {
+        return !hasQqOwner() ? "whitelist" : qqId.startsWith("qqbot:") ? "qq-official" : "onebot";
+    }
     public boolean hasQqOwner() { return getQqId().isPresent(); }
     /** Unix timestamp in milliseconds. */
     public long getCreatedAt() { return createdAt; }

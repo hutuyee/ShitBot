@@ -15,6 +15,11 @@ update:
   # BungeeCord 会同时联动已配置的 Spigot 后端；后端模式不独立检查更新。
   auto-update: false
 
+# onebot：仅 QQ 号机器人；qq-official：仅 QQ 官方机器人；both：同时运行。
+# 默认只运行一个平台。切换平台不会把两种账号身份互相转换。
+bot:
+  platform: "onebot"
+
 onebot:
   enabled: true
   # OneBot v11 正向 WebSocket 地址。ShitBot 主动连接 OneBot 实现。
@@ -26,7 +31,8 @@ onebot:
   allow-insecure-remote-websocket: false
   # 默认 false；只有显式开启时才接收任意群消息。
   allow-all-groups: false
-  # 允许接收的群。列表为空且 allow-all-groups=false 时拒绝所有群消息。
+  # 空列表且 allow-all-groups=false 时，仅将 allowshitbot 请求送到群主身份检查。
+  # 仅事件确认的群主（sender.role=owner）可发送 allowshitbot 登记当前群，保存并立即生效。
   allowed-group-ids:
     - 123456789
   connect-timeout-seconds: 10
@@ -38,6 +44,7 @@ onebot:
     initial-seconds: 3
     maximum-seconds: 60
   command-cooldown-seconds: 2
+  # 官方被动回复由平台自动 @发送者，不手动拼接 @ 文本；此项只控制 OneBot。
   reply-at-sender: true
 
   notices:
@@ -65,6 +72,37 @@ onebot:
       enabled: true
     profile:
       enabled: true
+
+# 官方机器人的命令开关、别名、提示文字沿用 onebot.commands 和语言文件。
+# 开放平台必须为应用开放 WebSocket 事件接入及群聊/C2C 事件权限。
+# 官方消息发送者只使用 author.id；缺失或无效时忽略消息，不回退其他 OpenID 字段。
+qq-official:
+  app-id: ""
+  client-secret: ""
+  sandbox: false
+  allow-all-groups: false
+  # 必须填写事件里的 group_openid 字符串，不能填写真实 QQ 群号。
+  # 群主可 @机器人 allowshitbot（或 /allowshitbot）登记当前群，保存并立即生效。
+  # 只检查本条消息发送者的 author.member_role=owner；管理员和普通成员不能登记。
+  # 未授权群的普通消息仍会被过滤，首次消息可在控制台提示群 OpenID。
+  allowed-group-openids: []
+  # true 时允许已加好友用户通过单聊执行绑定和查询；默认关闭。
+  direct-messages: false
+  # 必须先在开放平台获得接收所有群消息的能力；否则仍只接收 @机器人。
+  receive-all-group-messages: false
+  # 游戏聊天、开服通知属于主动消息；需明确开启且受官方权限、频率及用户开关限制。
+  # 被动回复过期/用尽时不会自动改为主动发送。
+  allow-proactive-messages: false
+  connect-timeout-seconds: 10
+  read-timeout-seconds: 15
+  # 包含排队、凭证刷新、图片上传和发消息在内的整次操作超时。
+  request-timeout-seconds: 60
+  maximum-pending-actions: 32
+  # 默认 4 MiB；上调超过 4 MiB 时自动使用分片上传，最高 20 MiB。
+  maximum-image-bytes: 4194304
+  # 普通群每条用户消息默认最多回复 5 次；只有具备官方相应资格时才可提高到 50。
+  # 单聊固定最多 4 次。
+  group-reply-limit: 5
 
 forwarding:
   # 游戏聊天转发到 QQ 群，输出格式为 [MC] 玩家名: 内容。
@@ -97,6 +135,18 @@ forwarding:
 
 binding:
   enabled: true
+  # active：跟随 bot.platform（both 时任一种均可）；也可显式选择：
+  # onebot：必须有 QQ 号绑定；qq-official：必须有官方绑定；either：任一种即可。
+  # 管理员显式添加的无账号白名单始终允许登录。
+  login-platform: "active"
+  # 可按大小写精确匹配的玩家名覆盖；未列出的玩家使用上方规则。
+  # 同一玩家可独立保存两种绑定；每种平台最多一个所有者。
+  player-platforms: {}
+  # 示例：
+  # player-platforms:
+  #   H_aaa: "qq-official"
+  #   OtherPlayer: "onebot"
+  #   ThirdPlayer: "either"
   # true：同一个 QQ 可以绑定多个大小写精确匹配的游戏 ID。
   # false：同一个 QQ 只允许绑定一个游戏 ID。
   # 修改后执行 /shitbot reload 即可生效。

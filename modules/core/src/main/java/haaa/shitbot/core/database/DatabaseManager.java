@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * moved from Spigot to BungeeCord or Velocity without conversion.
  */
 public final class DatabaseManager implements AutoCloseable {
-    public static final int SCHEMA_VERSION = 7;
+    public static final int SCHEMA_VERSION = 8;
 
     private static final int MYSQL_MIGRATION_LOCK_TIMEOUT_SECONDS = 30;
 
@@ -278,17 +278,18 @@ public final class DatabaseManager implements AutoCloseable {
             if (!bindingsExist && !codesExist) {
                 createVersion7Schema(connection);
                 writeSchemaVersion(connection, 7);
-                return;
-            }
-            boolean legacySchema = columnExists(connection, BINDINGS_TABLE, LEGACY_PLAYER_KEY_COLUMN)
-                    || columnExists(connection, CODES_TABLE, LEGACY_PLAYER_KEY_COLUMN);
-            if (legacySchema) {
-                migrateToVersion2(connection);
+                currentVersion = 7;
             } else {
-                createVersion2Schema(connection);
+                boolean legacySchema = columnExists(connection, BINDINGS_TABLE, LEGACY_PLAYER_KEY_COLUMN)
+                    || columnExists(connection, CODES_TABLE, LEGACY_PLAYER_KEY_COLUMN);
+                if (legacySchema) {
+                    migrateToVersion2(connection);
+                } else {
+                    createVersion2Schema(connection);
+                }
+                currentVersion = 2;
+                writeSchemaVersion(connection, currentVersion);
             }
-            currentVersion = 2;
-            writeSchemaVersion(connection, currentVersion);
         }
         if (currentVersion < 2) {
             migrateToVersion2(connection);
@@ -319,6 +320,10 @@ public final class DatabaseManager implements AutoCloseable {
             migrateToVersion7(connection);
             currentVersion = 7;
             writeSchemaVersion(connection, currentVersion);
+        }
+        if (currentVersion < 8) {
+            migrateToVersion8(connection);
+            writeSchemaVersion(connection, 8);
         }
         enforceCaseSensitivePlayerColumns(connection);
         ensureCurrentIndexes(connection);
@@ -697,6 +702,55 @@ public final class DatabaseManager implements AutoCloseable {
 
     private void migrateToVersion7(Connection connection) throws SQLException {
         createPlayerStatsTable(connection);
+    }
+
+    /** Retains existing QQ-number bindings while allowing one independent owner per platform. */
+    private void migrateToVersion8(Connection connection) throws SQLException {
+        if (settings.getType() == Settings.Database.Type.MYSQL) {
+            try (Statement statement = connection.createStatement()) {
+                if (!columnExists(connection, BINDINGS_TABLE, "platform")) {
+                    statement.execute("ALTER TABLE " + BINDINGS_TABLE
+                            + " ADD platform VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin"
+                            + " NOT NULL DEFAULT 'onebot'");
+                }
+                statement.execute("ALTER TABLE " + BINDINGS_TABLE
+                        + " MODIFY qq_id VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL");
+                statement.execute("ALTER TABLE " + BIND_ATTEMPTS_TABLE
+                        + " MODIFY qq_id VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL");
+                // Install the replacement constraint before removing the old one.
+                if (!indexExists(connection, BINDINGS_TABLE, "uq_shitbot_bindings_player_platform")) {
+                    statement.execute("CREATE UNIQUE INDEX uq_shitbot_bindings_player_platform ON "
+                            + BINDINGS_TABLE + "(player_name, platform)");
+                }
+                if (indexExists(connection, BINDINGS_TABLE, "uq_shitbot_bindings_player")) {
+                    statement.execute("ALTER TABLE " + BINDINGS_TABLE + " DROP INDEX uq_shitbot_bindings_player");
+                }
+            }
+            return;
+        }
+        // SQLite does not enforce VARCHAR lengths. Only its unique constraint needs rebuilding.
+        if (columnExists(connection, BINDINGS_TABLE, "platform")) return;
+        boolean previousAutoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE shitbot_bindings_v8_tmp ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT, player_name VARCHAR(16) NOT NULL, "
+                    + "player_uuid VARCHAR(36) NULL, qq_id VARCHAR(191) NOT NULL, "
+                    + "platform VARCHAR(16) NOT NULL DEFAULT 'onebot', "
+                    + "created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, "
+                    + "CONSTRAINT uq_shitbot_bindings_player_platform UNIQUE(player_name, platform))");
+            statement.execute("INSERT INTO shitbot_bindings_v8_tmp "
+                    + "(id, player_name, player_uuid, qq_id, created_at, updated_at) "
+                    + "SELECT id, player_name, player_uuid, qq_id, created_at, updated_at FROM " + BINDINGS_TABLE);
+            statement.execute("DROP TABLE " + BINDINGS_TABLE);
+            statement.execute("ALTER TABLE shitbot_bindings_v8_tmp RENAME TO " + BINDINGS_TABLE);
+            connection.commit();
+        } catch (SQLException exception) {
+            try { connection.rollback(); } catch (SQLException rollback) { exception.addSuppressed(rollback); }
+            throw exception;
+        } finally {
+            connection.setAutoCommit(previousAutoCommit);
+        }
     }
 
     private void ensureBindCodeCooldownColumn(Connection connection) throws SQLException {

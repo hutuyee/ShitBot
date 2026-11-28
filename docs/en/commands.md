@@ -6,6 +6,8 @@
 
 QQ examples on this page use `language: "en_US"`. For Chinese aliases, use `zh_CN` and the [Chinese command reference](../commands.md).
 
+Administrators can use `/shitbot whitelist code H_aaa` to issue a code for adding a second platform. `whitelist get` shows both owners; `remove` removes both, while `remove-qq ACCOUNT_ID` removes only that identity. See [official bots](qq-official.md).
+
 ## Administration commands
 
 The main command is `/shitbot`, with alias `/sbot`.
@@ -169,3 +171,7 @@ After saving `commands.yml` or a language file:
 ```
 
 For proxy/backend deployments, finish editing both sides before reloading each instance. Restart after changing transport addresses, certificates, or firewall settings.
+
+## allowshitbot
+
+Only the current group owner can send `allowshitbot` or `/allowshitbot` to save and activate this group's allowlist entry. Official bots check the message sender's `author.member_role=owner` and normally require mentioning the bot; OneBot checks `sender.role=owner`. Administrators, ordinary members, missing or unknown roles, and direct messages cannot enroll groups. Enrollment grants no game commands. See [group enrollment](qq-official.md).

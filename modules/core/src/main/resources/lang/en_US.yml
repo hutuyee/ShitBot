@@ -1,3 +1,16 @@
+group-allowlist:
+  owner-required: "Only this group's owner may use allowshitbot. This message did not confirm the sender as owner; no group was added."
+  owner-console: "Group enrollment denied: account=%account%, group=%group%, sender role=%role%. Only a sender reported as owner may enroll."
+  private-unsupported: "Send allowshitbot inside the QQ group to enroll. Private messages cannot enroll groups."
+  added: "This group is now allowed by ShitBot. Saved and effective immediately."
+  already-allowed: "This group is already on the ShitBot allowlist."
+  failed: "Could not save the group allowlist; access was not granted. Ask the server owner to check configuration and write permissions."
+
+binding-platforms:
+  onebot: "a numeric QQ account through OneBot"
+  qq-official: "an official QQ bot account"
+  either: "either an official QQ bot account or a numeric QQ account"
+
 # ShitBot English language file.
 # Copy and rename this file (for example, en_GB.yml), translate it, then set language in config.yml.
 # Keep every %placeholder% and color code (&0-&f, &k-&r) intact.
@@ -27,6 +40,7 @@ forwarding:
   game-to-group: "[MC] %player%: %message%"
 
 messages:
+  binding-platform-required: "&eRequired binding: %binding_platform%"
   kick-unbound: |
     &7Welcome, &a%player%&7
     &7Send &6bind %player% %code% &7in the QQ group
@@ -69,7 +83,7 @@ image:
   online-count: "%count% online"
   generated-at: "Generated  %time%"
   time-format: "yyyy-MM-dd HH:mm:ss"
-  footer-brand: "ShitBot  ·  OneBot 11"
+  footer-brand: "ShitBot  ·  Minecraft × QQ"
   unknown-server: "Unknown Server"
   no-backend: "No Backend"
 
@@ -129,17 +143,18 @@ media:
 
 admin:
   whitelist:
-    usage: "&eUsage: /shitbot whitelist add <QQ or -> <player> | remove <player> | get <player> | qq <QQ> | remove-qq <QQ> | list [page]"
+    code: "&eBinding code for %player%: &f%code% &7(use on the other platform; share privately with this player only)"
+    usage: "&eUsage: /shitbot whitelist add <QQ or -> <player> | remove <player> | get <player> | qq <QQ> | remove-qq <QQ> | code <player> | list [page]"
     success: "&aWhitelist entry added."
     already-bound-same: "&eThis whitelist entry already exists."
-    invalid-input: "&cInvalid player name or QQ number."
-    player-already-bound: "&cThis player already has a whitelist entry or owner. Remove the existing entry explicitly before changing ownership."
+    invalid-input: "&cInvalid player name or account identity."
+    player-already-bound: "&cThis player already has a whitelist entry or owner on this platform. Remove the existing entry explicitly before changing ownership."
     qq-binding-limit-reached: "&cThis QQ account has reached its configured binding limit."
     removed: "&aWhitelist entry removed; player disconnection requested."
-    removed-qq: "&aRemoved %count% bindings for this QQ; player disconnections requested."
+    removed-qq: "&aRemoved %count% bindings for this account; disconnecting players who no longer satisfy the login policy."
     not-found: "&7No entries found."
     no-qq: "No QQ (login only)"
-    entry: "&f%player% &7-> &b%qq%"
+    entry: "&f%player% &7[%platform%] -> &b%qq%"
     page: "&bWhitelist page %page% (20 entries per page)"
     failed: "&cWhitelist operation failed: %error%"
   not-initialized: "&cShitBot has not initialized yet."
@@ -195,7 +210,7 @@ admin:
     signature-missing: "The Release is missing detached signature asset %asset%"
 
 status:
-  template: "ready=%ready%, database=%database%, db-workers=%active_workers%/%workers%, db-queue=%queued%/%queue_limit%, onebot=%onebot%"
+  template: "ready=%ready%, database=%database%, db-workers=%active_workers%/%workers%, db-queue=%queued%/%queue_limit%, onebot=%onebot%, qq-official=%qq_official%"
   ready: "ready"
   not-ready: "not ready"
   connected: "connected"

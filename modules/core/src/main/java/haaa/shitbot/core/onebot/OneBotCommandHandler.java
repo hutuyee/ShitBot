@@ -1,6 +1,7 @@
 package haaa.shitbot.core.onebot;
 
 import com.google.gson.JsonElement;
+import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.database.BindResult;
 import haaa.shitbot.core.platform.PlatformBridge;
@@ -27,7 +28,7 @@ public final class OneBotCommandHandler {
     private final InventoryService inventoryService;
     private final PlayerProfileService profileService;
     private final PlayerProfileImageService profileImageService;
-    private final OneBotClient client;
+    private final BotClient client;
     private final ConcurrentHashMap<String, Long> cooldowns = new ConcurrentHashMap<String, Long>();
 
     public OneBotCommandHandler(Settings settings,
@@ -37,7 +38,7 @@ public final class OneBotCommandHandler {
                                 InventoryService inventoryService,
                                 PlayerProfileService profileService,
                                 PlayerProfileImageService profileImageService,
-                                OneBotClient client) {
+                                BotClient client) {
         this.settings = settings;
         this.platform = platform;
         this.bindingService = bindingService;
@@ -109,7 +110,7 @@ public final class OneBotCommandHandler {
         }
         final String playerName = playerNameArgument;
         final String code = codeArgument;
-        final String qqId = String.valueOf(message.getUserId());
+        final String qqId = message.getBindingId();
 
         bindingService.bind(playerName, qqId, code).whenComplete(
                 new java.util.function.BiConsumer<BindResult, Throwable>() {
@@ -157,7 +158,7 @@ public final class OneBotCommandHandler {
                 new java.util.function.Function<byte[], java.util.concurrent.CompletableFuture<JsonElement>>() {
                     @Override
                     public java.util.concurrent.CompletableFuture<JsonElement> apply(byte[] bytes) {
-                        return client.sendGroupImage(message.getGroupId(), bytes, settings.getImage().getOutputFile());
+                        return client.replyImage(message, bytes, settings.getImage().getOutputFile());
                     }
                 }).exceptionally(new java.util.function.Function<Throwable, JsonElement>() {
                     @Override
@@ -170,7 +171,7 @@ public final class OneBotCommandHandler {
     }
 
     private void handleInventory(final GroupMessage message, final String requestedPlayer) {
-        final String qqId = String.valueOf(message.getUserId());
+        final String qqId = message.getBindingId();
         inventoryService.queryForQq(qqId, requestedPlayer).thenCompose(
                 new java.util.function.Function<InventoryQueryResult,
                         java.util.concurrent.CompletableFuture<JsonElement>>() {
@@ -179,7 +180,7 @@ public final class OneBotCommandHandler {
                             InventoryQueryResult result) {
                         switch (result.getStatus()) {
                             case SUCCESS:
-                                return client.sendGroupImage(message.getGroupId(), result.getImage(),
+                                return client.replyImage(message, result.getImage(),
                                         settings.getInventory().getOutputFile());
                             case NOT_BOUND:
                                 reply(message, settings.getMessages().getInventoryNotBound(), null, qqId);
@@ -210,7 +211,7 @@ public final class OneBotCommandHandler {
     }
 
     private void handleProfile(final GroupMessage message, final String requestedPlayer) {
-        final String qqId = String.valueOf(message.getUserId());
+        final String qqId = message.getBindingId();
         bindingService.findAllByQqId(qqId).thenCompose(bindings -> {
             if (bindings == null || bindings.isEmpty()) {
                 reply(message, settings.getMessages().getProfileNotBound(), null, qqId);
@@ -235,7 +236,7 @@ public final class OneBotCommandHandler {
             final String target = player;
             return profileService.find(target).thenCompose(profile ->
                     profileImageService.renderAsync(profile).thenCompose(bytes ->
-                            client.sendGroupImage(message.getGroupId(), bytes,
+                            client.replyImage(message, bytes,
                                     settings.getProfile().getOutputFile())));
         }).exceptionally(throwable -> {
             platform.error("Failed to render/send player profile image", FutureUtil.unwrap(throwable));
@@ -249,13 +250,11 @@ public final class OneBotCommandHandler {
         boolean templateRequestsAt = text.contains("%at%") || text.contains("%艾特%");
         text = text.replace("%at%", "").replace("%艾特%", "");
         text = TextUtil.replace(text, "%player%", playerName == null ? "" : playerName);
-        text = TextUtil.replace(text, "%qq%", qqId == null ? String.valueOf(message.getUserId()) : qqId);
+        text = TextUtil.replace(text, "%qq%", qqId == null ? message.getBindingId() : qqId);
         text = TextUtil.replace(text, "%expire_minutes%", Integer.valueOf(settings.getBinding().getExpireMinutes()));
         text = TextUtil.replace(text, "%maximum_ids%", Integer.valueOf(settings.getBinding().getMaximumIdsPerQq()));
-        Long at = templateRequestsAt || settings.getOneBot().isReplyAtSender()
-                ? Long.valueOf(message.getUserId())
-                : null;
-        client.sendGroupText(message.getGroupId(), text, at).exceptionally(
+        boolean at = templateRequestsAt || settings.getOneBot().isReplyAtSender();
+        client.replyText(message, text, at).exceptionally(
                 new java.util.function.Function<Throwable, JsonElement>() {
                     @Override
                     public JsonElement apply(Throwable throwable) {
@@ -272,7 +271,7 @@ public final class OneBotCommandHandler {
         }
         long now = System.currentTimeMillis();
         long ttl = seconds * 1000L;
-        String key = message.getGroupId() + ":" + message.getUserId() + ':' + commandKey;
+        String key = message.getConversationKey() + ":" + message.getBindingId() + ':' + commandKey;
         if (cooldowns.size() > 4096) {
             cleanupCooldowns(now, ttl);
         }

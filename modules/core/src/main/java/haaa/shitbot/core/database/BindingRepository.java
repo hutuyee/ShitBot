@@ -2,6 +2,7 @@ package haaa.shitbot.core.database;
 
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.config.Translations;
+import haaa.shitbot.core.bot.BotIdentity;
 import haaa.shitbot.core.util.HashUtil;
 import haaa.shitbot.core.util.TextUtil;
 
@@ -77,8 +78,27 @@ public final class BindingRepository {
         });
     }
 
+    /** Returns both platform associations for one exact player name. */
+    public CompletableFuture<List<BindingRecord>> findAllByPlayerName(final String playerName) {
+        if (!TextUtil.isValidPlayerName(playerName)) {
+            return CompletableFuture.completedFuture(Collections.<BindingRecord>emptyList());
+        }
+        return database.supplyAsync(connection -> {
+            List<BindingRecord> result = new ArrayList<BindingRecord>();
+            try (PreparedStatement statement = connection.prepareStatement(
+                    "SELECT player_name, player_uuid, qq_id, created_at, updated_at "
+                            + "FROM shitbot_bindings WHERE player_name=? ORDER BY platform")) {
+                statement.setString(1, playerName.trim());
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) result.add(readBinding(rows));
+                }
+            }
+            return result;
+        });
+    }
+
     public CompletableFuture<Optional<BindingRecord>> findByQqId(final String qqId) {
-        if (!TextUtil.isValidQqId(qqId)) {
+        if (!TextUtil.isValidBindingId(qqId)) {
             return CompletableFuture.completedFuture(Optional.<BindingRecord>empty());
         }
         final String normalizedQq = qqId == null ? "" : qqId.trim();
@@ -92,7 +112,7 @@ public final class BindingRepository {
 
     /** Returns every exact player name owned by one QQ, newest binding first. */
     public CompletableFuture<List<BindingRecord>> findAllByQqId(final String qqId) {
-        if (!TextUtil.isValidQqId(qqId)) {
+        if (!TextUtil.isValidBindingId(qqId)) {
             return CompletableFuture.completedFuture(Collections.<BindingRecord>emptyList());
         }
         final String cleanQq = qqId.trim();
@@ -117,7 +137,7 @@ public final class BindingRepository {
 
     /** Removes every binding owned by the exact QQ number and returns the removed records. */
     public CompletableFuture<List<BindingRecord>> removeByQqIdAndReturnBindings(final String qqId) {
-        if (!TextUtil.isValidQqId(qqId)) {
+        if (!TextUtil.isValidBindingId(qqId)) {
             return CompletableFuture.completedFuture(Collections.<BindingRecord>emptyList());
         }
         final String cleanQq = qqId.trim();
@@ -145,7 +165,7 @@ public final class BindingRepository {
     public CompletableFuture<BindResult> addWhitelist(final String playerName, final String qqId) {
         final String cleanQq = qqId == null ? "" : qqId.trim();
         if (!TextUtil.isValidPlayerName(playerName)
-                || (!cleanQq.isEmpty() && !TextUtil.isValidQqId(cleanQq))) {
+                || (!cleanQq.isEmpty() && !TextUtil.isValidBindingId(cleanQq))) {
             return CompletableFuture.completedFuture(BindResult.of(BindResult.Status.INVALID_INPUT));
         }
         final String cleanName = playerName.trim();
@@ -154,7 +174,7 @@ public final class BindingRepository {
             public BindResult apply(Connection connection) throws SQLException {
                 // Use the same lock order as verification-code binding.
                 readCode(connection, cleanName, database.getType() == Settings.Database.Type.MYSQL);
-                Optional<BindingRecord> existing = findByPlayerName(connection, cleanName);
+                Optional<BindingRecord> existing = findByPlayerName(connection, cleanName, false, BotIdentity.platform(cleanQq));
                 if (existing.isPresent()) {
                     return cleanQq.equals(existing.get().getQqId())
                             ? BindResult.success(BindResult.Status.ALREADY_BOUND_SAME, existing.get())
@@ -166,15 +186,16 @@ public final class BindingRepository {
                 }
                 long now = System.currentTimeMillis();
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "INSERT INTO shitbot_bindings(player_name, player_uuid, qq_id, created_at, updated_at) "
-                                + "VALUES(?, NULL, ?, ?, ?)")) {
+                        "INSERT INTO shitbot_bindings(player_name, player_uuid, qq_id, created_at, updated_at, platform) "
+                                + "VALUES(?, NULL, ?, ?, ?, ?)")) {
                     statement.setString(1, cleanName);
                     statement.setString(2, cleanQq);
                     statement.setLong(3, now);
                     statement.setLong(4, now);
+                    statement.setString(5, BotIdentity.platform(cleanQq));
                     statement.executeUpdate();
                 } catch (SQLException conflict) {
-                    Optional<BindingRecord> winner = findByPlayerName(connection, cleanName, true);
+                    Optional<BindingRecord> winner = findByPlayerName(connection, cleanName, true, BotIdentity.platform(cleanQq));
                     if (!winner.isPresent()) throw conflict;
                     return cleanQq.equals(winner.get().getQqId())
                             ? BindResult.success(BindResult.Status.ALREADY_BOUND_SAME, winner.get())
@@ -336,7 +357,7 @@ public final class BindingRepository {
     }
 
     public CompletableFuture<BindResult> bind(final String playerName, final String qqId, final String submittedCode) {
-        if (!TextUtil.isValidPlayerName(playerName) || !TextUtil.isValidQqId(qqId)
+        if (!TextUtil.isValidPlayerName(playerName) || !TextUtil.isValidBindingId(qqId)
                 || submittedCode == null || submittedCode.trim().isEmpty()) {
             return CompletableFuture.completedFuture(BindResult.of(BindResult.Status.INVALID_INPUT));
         }
@@ -397,7 +418,7 @@ public final class BindingRepository {
             return BindResult.of(BindResult.Status.INVALID_CODE);
         }
 
-        Optional<BindingRecord> existingPlayer = findByPlayerName(connection, playerName);
+        Optional<BindingRecord> existingPlayer = findByPlayerName(connection, playerName, false, BotIdentity.platform(qqId));
         if (existingPlayer.isPresent()) {
             if (qqId.equals(existingPlayer.get().getQqId())) {
                 deleteCode(connection, playerName);
@@ -412,16 +433,17 @@ public final class BindingRepository {
         }
 
         try (PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO shitbot_bindings(player_name, player_uuid, qq_id, created_at, updated_at) "
-                        + "VALUES(?, ?, ?, ?, ?)")) {
+                "INSERT INTO shitbot_bindings(player_name, player_uuid, qq_id, created_at, updated_at, platform) "
+                        + "VALUES(?, ?, ?, ?, ?, ?)")) {
             statement.setString(1, playerName);
             statement.setNull(2, Types.VARCHAR);
             statement.setString(3, qqId);
             statement.setLong(4, now);
             statement.setLong(5, now);
+            statement.setString(6, BotIdentity.platform(qqId));
             statement.executeUpdate();
         } catch (SQLException conflict) {
-            Optional<BindingRecord> bindingAfterConflict = findByPlayerName(connection, playerName);
+            Optional<BindingRecord> bindingAfterConflict = findByPlayerName(connection, playerName, false, BotIdentity.platform(qqId));
             if (bindingAfterConflict.isPresent()) {
                 if (qqId.equals(bindingAfterConflict.get().getQqId())) {
                     deleteCode(connection, playerName);
@@ -567,14 +589,14 @@ public final class BindingRepository {
                 + (database.getType() == Settings.Database.Type.MYSQL ? " FOR UPDATE" : "");
 
         try (PreparedStatement findPlayer = target.prepareStatement(
-                     "SELECT qq_id, player_uuid FROM shitbot_bindings WHERE player_name=?");
+                     "SELECT qq_id, player_uuid FROM shitbot_bindings WHERE player_name=? AND platform='onebot'");
              PreparedStatement countQqBindings = target.prepareStatement(countQuery);
              PreparedStatement insert = target.prepareStatement(
                      "INSERT INTO shitbot_bindings(player_name, player_uuid, qq_id, created_at, updated_at) "
                              + "VALUES(?, ?, ?, ?, ?)");
              PreparedStatement updateUuid = target.prepareStatement(
                      "UPDATE shitbot_bindings SET player_uuid=?, updated_at=? "
-                             + "WHERE player_name=? AND player_uuid IS NULL");
+                             + "WHERE player_name=? AND platform='onebot' AND player_uuid IS NULL");
              PreparedStatement deleteCode = target.prepareStatement(
                      "DELETE FROM shitbot_bind_codes WHERE player_name=?");
              PreparedStatement sourceStatement = source.prepareStatement(sourceQuery);
@@ -1026,11 +1048,18 @@ public final class BindingRepository {
 
     private Optional<BindingRecord> findByPlayerName(Connection connection, String playerName,
                                                     boolean lock) throws SQLException {
+        return findByPlayerName(connection, playerName, lock, null);
+    }
+
+    private Optional<BindingRecord> findByPlayerName(Connection connection, String playerName,
+                                                    boolean lock, String platform) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT player_name, player_uuid, qq_id, created_at, updated_at "
                         + "FROM shitbot_bindings WHERE player_name=?"
+                        + (platform == null ? " ORDER BY platform" : " AND platform=?")
                         + (lock && database.getType() == Settings.Database.Type.MYSQL ? " FOR UPDATE" : ""))) {
             statement.setString(1, playerName);
+            if (platform != null) statement.setString(2, platform);
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next() ? Optional.of(readBinding(resultSet)) : Optional.<BindingRecord>empty();
             }

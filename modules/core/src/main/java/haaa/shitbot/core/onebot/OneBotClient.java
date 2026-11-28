@@ -44,7 +44,7 @@ import java.util.function.Consumer;
  * OneBot v11 forward WebSocket client.
  * Authentication is sent as the standard Authorization: Bearer &lt;token&gt; header.
  */
-public final class OneBotClient implements AutoCloseable {
+public final class OneBotClient implements haaa.shitbot.core.bot.BotClient {
     private static final int MAX_INBOUND_MESSAGE_LENGTH = 2 * 1024 * 1024;
 
     private final Settings.OneBot settings;
@@ -65,6 +65,9 @@ public final class OneBotClient implements AutoCloseable {
     private volatile Runnable connectedListener;
     private volatile Client client;
     private WebSocketTransport.Factory transportFactory;
+    private volatile haaa.shitbot.core.config.GroupAllowlist groupAllowlist;
+
+    public void setGroupAllowlist(haaa.shitbot.core.config.GroupAllowlist groups) { groupAllowlist = groups; }
 
     public OneBotClient(Settings.OneBot settings, Translations translations, PlatformBridge platform) {
         this(settings, Settings.MediaMode.BROWSER, translations, false, platform);
@@ -299,6 +302,33 @@ public final class OneBotClient implements AutoCloseable {
         }
     }
 
+    @Override public java.util.List<String> getTargetGroupIds() {
+        haaa.shitbot.core.config.GroupAllowlist groups = groupAllowlist;
+        if (groups != null) return groups.targets(haaa.shitbot.core.bot.BotIdentity.ONEBOT);
+        java.util.Set<String> targets = new java.util.LinkedHashSet<String>();
+        for (Long id : settings.getAllowedGroupIds()) {
+            if (id != null && id.longValue() > 0L) targets.add(id.toString());
+        }
+        return java.util.Collections.unmodifiableList(new java.util.ArrayList<String>(targets));
+    }
+
+    @Override public CompletableFuture<JsonElement> sendGroupText(String groupId, String text, String atUserId) {
+        try {
+            return sendGroupText(Long.parseLong(groupId), text,
+                    atUserId == null ? null : Long.valueOf(atUserId));
+        } catch (RuntimeException invalid) {
+            return FutureUtil.failedFuture(new IllegalArgumentException("OneBot requires numeric IDs"));
+        }
+    }
+
+    @Override public CompletableFuture<JsonElement> sendGroupImage(String groupId, byte[] image, String fileName) {
+        try {
+            return sendGroupImage(Long.parseLong(groupId), image, fileName);
+        } catch (RuntimeException invalid) {
+            return FutureUtil.failedFuture(new IllegalArgumentException("OneBot requires a numeric group ID"));
+        }
+    }
+
     public CompletableFuture<JsonElement> sendGroupText(long groupId, String text, Long atUserId) {
         JsonArray message = new JsonArray();
         if (atUserId != null && atUserId.longValue() > 0L) {
@@ -440,10 +470,10 @@ public final class OneBotClient implements AutoCloseable {
         long groupId = JsonUtil.longValue(root, "group_id", 0L);
         long userId = JsonUtil.longValue(root, "user_id", 0L);
         long selfId = JsonUtil.longValue(root, "self_id", 0L);
-        if (!isAcceptedGroupUser(groupId, userId, selfId)) {
-            return;
-        }
+        if (groupId <= 0L || userId <= 0L || userId == selfId) return;
         ParsedMessage parsedMessage = extractMessage(root, selfId);
+        String role = JsonUtil.string(JsonUtil.get(root, "sender"), "role", "");
+        if (!isGroupAllowed(groupId) && !haaa.shitbot.core.bot.AllowGroupCommand.isRequest(parsedMessage.commandText)) return;
         if (parsedMessage.commandText.trim().isEmpty() && parsedMessage.parts.isEmpty()) {
             return;
         }
@@ -452,7 +482,7 @@ public final class OneBotClient implements AutoCloseable {
         if (consumer != null) {
             try {
                 consumer.accept(new GroupMessage(
-                        groupId, userId, selfId, parsedMessage.commandText, senderName, parsedMessage.parts));
+                        groupId, userId, selfId, parsedMessage.commandText, senderName, parsedMessage.parts, role));
             } catch (Throwable throwable) {
                 platform.error("Unhandled OneBot group message error", throwable);
             }
@@ -497,7 +527,13 @@ public final class OneBotClient implements AutoCloseable {
         return groupId > 0L
                 && userId > 0L
                 && userId != selfId
-                && settings.isGroupAllowed(groupId);
+                && isGroupAllowed(groupId);
+    }
+
+    private boolean isGroupAllowed(long groupId) {
+        haaa.shitbot.core.config.GroupAllowlist groups = groupAllowlist;
+        return groups == null ? settings.isGroupAllowed(groupId)
+                : groups.isAllowed(haaa.shitbot.core.bot.BotIdentity.ONEBOT, String.valueOf(groupId));
     }
 
     private String extractSenderName(JsonElement root, long userId) {

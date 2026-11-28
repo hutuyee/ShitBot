@@ -233,7 +233,7 @@ public final class SettingsFactory {
                 source.getBoolean("debug", false), translations, oneBot, forwarding, binding,
                 database, image, profile, customImages, inventory, messages,
                 new Settings.Update(source.getBoolean("update.notify", true),
-                        source.getBoolean("update.auto-update", false)));
+                        source.getBoolean("update.auto-update", false)), BotSettings.from(source));
     }
 
     private static List<String> listOrDefault(List<String> values, String... fallback) {

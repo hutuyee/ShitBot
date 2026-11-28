@@ -4,7 +4,7 @@ import com.google.gson.JsonElement;
 import haaa.shitbot.core.chat.ChatPart;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.onebot.GroupMessage;
-import haaa.shitbot.core.onebot.OneBotClient;
+import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 import haaa.shitbot.core.util.TextUtil;
@@ -20,18 +20,17 @@ public final class MessageForwardingService {
 
     private final Settings settings;
     private final PlatformBridge platform;
-    private final OneBotClient oneBotClient;
+    private final BotClient oneBotClient;
     private final AtomicBoolean missingTargetGroupWarned = new AtomicBoolean();
 
-    public MessageForwardingService(Settings settings, PlatformBridge platform, OneBotClient oneBotClient) {
+    public MessageForwardingService(Settings settings, PlatformBridge platform, BotClient oneBotClient) {
         this.settings = settings;
         this.platform = platform;
         this.oneBotClient = oneBotClient;
     }
 
     public void handleGroupMessage(GroupMessage message) {
-        List<Long> targetGroups = settings.getOneBot().getAllowedGroupIds();
-        if (targetGroups.isEmpty() || !targetGroups.contains(Long.valueOf(message.getGroupId()))) {
+        if (!oneBotClient.isForwardingTarget(message)) {
             return;
         }
 
@@ -73,10 +72,10 @@ public final class MessageForwardingService {
         if (content == null) {
             return;
         }
-        List<Long> groupIds = settings.getOneBot().getAllowedGroupIds();
+        List<String> groupIds = oneBotClient.getTargetGroupIds();
         if (groupIds.isEmpty()) {
             if (missingTargetGroupWarned.compareAndSet(false, true)) {
-                platform.warn("Game-to-group forwarding is enabled, but onebot.allowed-group-ids is empty; no target QQ group is available.");
+                platform.warn("Game-to-group forwarding is enabled, but the active bot target-group lists are empty; no target QQ group is available.");
             }
             return;
         }
@@ -89,11 +88,11 @@ public final class MessageForwardingService {
         final String output = settings.getTranslations().format("forwarding.game-to-group",
                 "%player%", player,
                 "%message%", cleanContent);
-        for (Long groupId : groupIds) {
-            if (groupId == null || groupId.longValue() <= 0L) {
+        for (String groupId : groupIds) {
+            if (groupId == null || groupId.isEmpty()) {
                 continue;
             }
-            oneBotClient.sendGroupText(groupId.longValue(), output, null).exceptionally(
+            oneBotClient.sendGroupText(groupId, output, null).exceptionally(
                     new java.util.function.Function<Throwable, JsonElement>() {
                         @Override
                         public JsonElement apply(Throwable throwable) {

@@ -12,7 +12,7 @@ import haaa.shitbot.core.database.BindingRecord;
 import haaa.shitbot.core.database.BindingRepository;
 import haaa.shitbot.core.image.CustomImageService;
 import haaa.shitbot.core.onebot.GroupMessage;
-import haaa.shitbot.core.onebot.OneBotClient;
+import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 import haaa.shitbot.core.util.TextUtil;
@@ -33,7 +33,7 @@ public final class EasyConsoleService {
     private final PlatformBridge platform;
     private final BindingRepository repository;
     private final CustomImageService customImageService;
-    private final OneBotClient client;
+    private final BotClient client;
     private final ConcurrentHashMap<String, Long> cooldowns = new ConcurrentHashMap<String, Long>();
 
     public EasyConsoleService(ConsoleSettings settings,
@@ -42,7 +42,7 @@ public final class EasyConsoleService {
                               PlatformBridge platform,
                               BindingRepository repository,
                               CustomImageService customImageService,
-                              OneBotClient client) {
+                              BotClient client) {
         this.settings = settings;
         this.imageSettings = imageSettings;
         this.translations = translations;
@@ -136,8 +136,8 @@ public final class EasyConsoleService {
                                         Map<String, Object> context = new LinkedHashMap<String, Object>();
                                         context.put("title", imageSettings.getTitle());
                                         context.put("server-name", imageSettings.getServerName());
-                                        context.put("qq", String.valueOf(message.getUserId()));
-                                        context.put("group", Long.valueOf(message.getGroupId()));
+                                        context.put("qq", message.getBindingId());
+                                        context.put("group", message.getGroupKey());
                                         context.put("sender", message.getSenderName());
                                         context.put("player", selection.playerName);
                                         context.put("players", selection.playerNames);
@@ -152,7 +152,7 @@ public final class EasyConsoleService {
                                                     @Override
                                                     public CompletableFuture<JsonElement> apply(
                                                             ImageRenderResult result) {
-                                                        return client.sendGroupImage(message.getGroupId(),
+                                                        return client.replyImage(message,
                                                                 result.getBytes(),
                                                                 result.getSuggestedFileName());
                                                     }
@@ -186,7 +186,7 @@ public final class EasyConsoleService {
             return CompletableFuture.completedFuture(new PlayerSelection(
                     "", Collections.<String>emptyList()));
         }
-        return repository.findAllByQqId(String.valueOf(message.getUserId())).thenApply(
+        return repository.findAllByQqId(message.getBindingId()).thenApply(
                 new java.util.function.Function<List<BindingRecord>, PlayerSelection>() {
                     @Override
                     public PlayerSelection apply(List<BindingRecord> bindings) {
@@ -326,7 +326,7 @@ public final class EasyConsoleService {
         if (allowUnbound && (permission == null || permission.trim().isEmpty())) {
             return CompletableFuture.completedFuture(new ArrayList<String>());
         }
-        return repository.findAllByQqId(String.valueOf(message.getUserId())).thenApply(
+        return repository.findAllByQqId(message.getBindingId()).thenApply(
                 new java.util.function.Function<List<BindingRecord>, List<String>>() {
                     @Override
                     public List<String> apply(List<BindingRecord> bindings) {
@@ -372,8 +372,7 @@ public final class EasyConsoleService {
                 : source);
         text = TextUtil.replace(text, "%command%", command == null ? "" : command);
         text = TextUtil.replace(text, "%server%", server == null ? "" : server);
-        client.sendGroupText(message.getGroupId(), text,
-                atSender ? Long.valueOf(message.getUserId()) : null).exceptionally(
+        client.replyText(message, text, atSender).exceptionally(
                 new java.util.function.Function<Throwable, JsonElement>() {
                     @Override
                     public JsonElement apply(Throwable throwable) {
@@ -434,7 +433,7 @@ public final class EasyConsoleService {
         }
         long now = System.currentTimeMillis();
         long ttl = seconds * 1000L;
-        String key = message.getGroupId() + ":" + message.getUserId() + ':' + commandKey;
+        String key = message.getConversationKey() + ":" + message.getBindingId() + ':' + commandKey;
         if (cooldowns.size() > 4096) {
             for (java.util.Map.Entry<String, Long> entry : cooldowns.entrySet()) {
                 if (now - entry.getValue().longValue() > ttl * 2L) {

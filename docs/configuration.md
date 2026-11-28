@@ -15,6 +15,8 @@ ShitBot 首次启动会在插件数据目录生成：
 
 当前选用的自定义语言文件会从数据目录的 `lang/zh_CN.yml` 补齐，当前选用的图片主题会从 `templates/default.yml` 补齐；文件不存在时也会生成。补齐后的字段会成为该文件中可直接编辑的配置。高级图片模板的默认草稿恢复规则见[图片模板](image-templates.md#模板目录)。
 
+官方凭证、`bot.platform`（`onebot` / `qq-official` / `both`）、`binding.login-platform` 与玩家覆盖规则，见[官方机器人与双平台绑定](qq-official.md)。原有 `onebot.commands` 开关由两个适配器共用。
+
 ## 自动配置备份
 
 Spigot、BungeeCord、Velocity 和 Nukkit 都会自动将旧配置保存在插件数据目录的 `config-backups/`，无需开启额外配置：
@@ -340,3 +342,7 @@ YAML 多行消息应使用 `|`，并保持后续行缩进一致。不要删除�
 - BungeeCord/Velocity 到 Spigot 后端的认证通道。
 
 内置 TPS 与 `luckperms-editor` 的别名和回复模板位于语言文件；新增自定义快捷命令时，可以暂时在 `commands.yml` 中填写 `aliases`、`message` 和 `failed`，也可以在语言文件的 `console.shortcuts.<名称>` 下提供同名文本。命令配置见[命令与权限](commands.md)，代理通道见[代理与后端子服](proxy-backend.md)。
+
+## allowshitbot 群登记
+
+仅本群群主可发送 `allowshitbot`（或 `/allowshitbot`）将当前群加入白名单。官方机器人检查本条消息发送者的 `author.member_role=owner`，默认需 @机器人；OneBot 检查 `sender.role=owner`。管理员、普通成员、缺失或未知角色以及私聊均不能登记。成功保存后立即生效；这条权限不授予游戏指令。详见[群内登记白名单](qq-official.md#在群内登记白名单)。

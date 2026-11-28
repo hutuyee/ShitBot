@@ -24,6 +24,7 @@ public final class Settings {
     private final CustomImages customImages;
     private final Inventory inventory;
     private final Messages messages;
+    private final BotSettings bot;
 
     public Settings(int configVersion,
                     Translations translations,
@@ -69,6 +70,14 @@ public final class Settings {
                     Inventory inventory,
                     Messages messages,
                     Update update) {
+        this(configVersion, debug, translations, oneBot, forwarding, binding, database, image,
+                profile, customImages, inventory, messages, update, new BotSettings());
+    }
+
+    public Settings(int configVersion, boolean debug, Translations translations, OneBot oneBot,
+                    Forwarding forwarding, Binding binding, Database database, Image image,
+                    Profile profile, CustomImages customImages, Inventory inventory, Messages messages,
+                    Update update, BotSettings bot) {
         this.configVersion = configVersion;
         this.debug = debug;
         this.update = require(update, "update");
@@ -82,7 +91,10 @@ public final class Settings {
         this.customImages = require(customImages, "customImages");
         this.inventory = require(inventory, "inventory");
         this.messages = require(messages, "messages");
+        this.bot = require(bot, "bot");
     }
+
+    public BotSettings getBot() { return bot; }
 
     public int getConfigVersion() {
         return configVersion;

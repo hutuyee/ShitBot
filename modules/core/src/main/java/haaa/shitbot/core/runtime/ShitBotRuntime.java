@@ -1,6 +1,10 @@
 package haaa.shitbot.core.runtime;
 
 import haaa.shitbot.core.config.Settings;
+import haaa.shitbot.core.bot.BotClient;
+import haaa.shitbot.core.bot.BotIdentity;
+import haaa.shitbot.core.bot.MultiBotClient;
+import haaa.shitbot.core.qq.QqBotClient;
 import haaa.shitbot.core.console.ConsoleSettings;
 import haaa.shitbot.core.database.BindingRepository;
 import haaa.shitbot.core.database.DatabaseManager;
@@ -48,6 +52,10 @@ public final class ShitBotRuntime implements AutoCloseable {
     private final PlayerProfileImageService profileImageService;
     private final InventoryService inventoryService;
     private final OneBotClient oneBotClient;
+    private final BotClient botClient;
+    private final QqBotClient officialClient;
+    private final haaa.shitbot.core.config.GroupAllowlist groupAllowlist;
+    private final haaa.shitbot.core.bot.AllowGroupCommand allowGroupCommand;
     private final OneBotCommandHandler commandHandler;
     private final EasyConsoleService easyConsoleService;
     private final OneBotNoticeHandler noticeHandler;
@@ -92,32 +100,45 @@ public final class ShitBotRuntime implements AutoCloseable {
         this.oneBotClient = new OneBotClient(
                 settings.getOneBot(), settings.getForwarding().getGroupToGameMediaMode(),
                 settings.getTranslations(), settings.isDebug(), platform);
+        java.util.Map<String, BotClient> clients = new java.util.LinkedHashMap<String, BotClient>();
+        if (settings.getBot().usesOneBot() && settings.getOneBot().isEnabled()) {
+            clients.put(BotIdentity.ONEBOT, oneBotClient);
+        }
+        this.officialClient = settings.getBot().usesOfficial()
+                ? new QqBotClient(settings.getBot().getOfficial(), platform) : null;
+        if (officialClient != null) clients.put(BotIdentity.QQ_OFFICIAL, officialClient);
+        this.botClient = new MultiBotClient(clients);
+        this.groupAllowlist = new haaa.shitbot.core.config.GroupAllowlist(settings, platform);
+        this.oneBotClient.setGroupAllowlist(groupAllowlist);
+        if (officialClient != null) officialClient.setGroupAllowlist(groupAllowlist);
+        this.allowGroupCommand = new haaa.shitbot.core.bot.AllowGroupCommand(
+                groupAllowlist, botClient, settings.getTranslations(), platform);
         this.commandHandler = new OneBotCommandHandler(
                 settings, platform, bindingService, imageService, inventoryService,
-                profileService, profileImageService, oneBotClient);
+                profileService, profileImageService, botClient);
         this.easyConsoleService = new EasyConsoleService(
                 consoleSettings, settings.getImage(), settings.getTranslations(), platform, repository,
-                customImageService, oneBotClient);
+                customImageService, botClient);
         this.noticeHandler = new OneBotNoticeHandler(
                 settings, platform, bindingService, oneBotClient);
-        this.forwardingService = new MessageForwardingService(settings, platform, oneBotClient);
+        this.forwardingService = new MessageForwardingService(settings, platform, botClient);
         this.startupNotificationService = new ServerStartupNotificationService(
-                settings, platform, oneBotClient, startupNoticeState);
-        this.oneBotClient.setGroupMessageConsumer(new java.util.function.Consumer<haaa.shitbot.core.onebot.GroupMessage>() {
+                settings, platform, botClient, startupNoticeState);
+        this.botClient.setGroupMessageConsumer(new java.util.function.Consumer<haaa.shitbot.core.onebot.GroupMessage>() {
             @Override
             public void accept(haaa.shitbot.core.onebot.GroupMessage message) {
-                if (!commandHandler.handle(message) && !easyConsoleService.handle(message)) {
+                if (!allowGroupCommand.handle(message) && !commandHandler.handle(message) && !easyConsoleService.handle(message)) {
                     forwardingService.handleGroupMessage(message);
                 }
             }
         });
-        this.oneBotClient.setGroupNoticeConsumer(new java.util.function.Consumer<haaa.shitbot.core.onebot.GroupNotice>() {
+        this.botClient.setGroupNoticeConsumer(new java.util.function.Consumer<haaa.shitbot.core.onebot.GroupNotice>() {
             @Override
             public void accept(haaa.shitbot.core.onebot.GroupNotice notice) {
                 noticeHandler.handle(notice);
             }
         });
-        this.oneBotClient.setConnectedListener(new Runnable() {
+        this.botClient.setConnectedListener(new Runnable() {
             @Override
             public void run() {
                 startupNotificationService.onConnected();
@@ -205,7 +226,7 @@ public final class ShitBotRuntime implements AutoCloseable {
     /** Starts external communication after this runtime has become the active instance. */
     public void activate() {
         if (!closed.get() && isReady() && activated.compareAndSet(false, true)) {
-            oneBotClient.start();
+            botClient.start();
         }
     }
 
@@ -261,6 +282,12 @@ public final class ShitBotRuntime implements AutoCloseable {
         }
     }
 
+    public haaa.shitbot.core.bot.BotClient getBotClient() {
+        return botClient;
+    }
+
+    public boolean isOfficialBotConnected() { return officialClient != null && officialClient.isConnected(); }
+
     public OneBotClient getOneBotClient() {
         return oneBotClient;
     }
@@ -293,9 +320,11 @@ public final class ShitBotRuntime implements AutoCloseable {
                 "%workers%", String.valueOf(database.getWorkerCount()),
                 "%queued%", String.valueOf(database.getQueuedTaskCount()),
                 "%queue_limit%", String.valueOf(database.getMaximumQueuedTaskCount()),
-                "%onebot%", settings.getTranslations().get(!settings.getOneBot().isEnabled()
+                "%onebot%", settings.getTranslations().get(!settings.getBot().usesOneBot() || !settings.getOneBot().isEnabled()
                         ? "status.disabled"
-                        : oneBotClient.isConnected() ? "status.connected" : "status.disconnected"));
+                        : oneBotClient.isConnected() ? "status.connected" : "status.disconnected"),
+                "%qq_official%", settings.getTranslations().get(officialClient == null ? "status.disabled"
+                        : officialClient.isConnected() ? "status.connected" : "status.disconnected"));
     }
 
     @Override
@@ -306,6 +335,8 @@ public final class ShitBotRuntime implements AutoCloseable {
         maintenanceExecutor.shutdownNow();
         api.close();
         startupNotificationService.close();
+        groupAllowlist.close();
+        botClient.close();
         oneBotClient.close();
         inventoryService.close();
         profileImageService.close();

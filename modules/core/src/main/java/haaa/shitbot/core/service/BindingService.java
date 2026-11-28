@@ -35,11 +35,11 @@ public final class BindingService {
                     TextUtil.color(settings.getMessages().getKickDatabaseUnavailable())));
         }
 
-        return repository.findByPlayerName(playerName).thenCompose(
-                new java.util.function.Function<Optional<BindingRecord>, CompletableFuture<LoginDecision>>() {
+        return repository.findAllByPlayerName(playerName).thenCompose(
+                new java.util.function.Function<List<BindingRecord>, CompletableFuture<LoginDecision>>() {
                     @Override
-                    public CompletableFuture<LoginDecision> apply(Optional<BindingRecord> binding) {
-                        if (binding.isPresent()) {
+                    public CompletableFuture<LoginDecision> apply(List<BindingRecord> bindings) {
+                        if (settings.getBot().permits(playerName, bindings)) {
                             CompletableFuture<Void> uuidUpdate = repository.updateUuid(playerName, playerUuid);
                             return uuidUpdate.handle(new java.util.function.BiFunction<Void, Throwable, LoginDecision>() {
                                 @Override
@@ -53,6 +53,16 @@ public final class BindingService {
                                     @Override
                                     public LoginDecision apply(IssuedBindCode issued) {
                                         String message = settings.getMessages().getKickUnbound();
+                                        haaa.shitbot.core.config.BotSettings.Policy policy = settings.getBot().getPolicy(playerName);
+                                        String platformLabel = settings.getTranslations().get("binding-platforms."
+                                                + policy.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'));
+                                        boolean describesPlatform = message.contains("%binding_platform%");
+                                        message = TextUtil.replace(message, "%binding_platform%", platformLabel);
+                                        if (!describesPlatform && (settings.getBot().usesOfficial()
+                                                || policy != haaa.shitbot.core.config.BotSettings.Policy.ONEBOT)) {
+                                            message += "\n" + settings.getTranslations().format(
+                                                    "messages.binding-platform-required", "%binding_platform%", platformLabel);
+                                        }
                                         message = TextUtil.replace(message, "%player%", issued.getPlayerName());
                                         message = TextUtil.replace(message, "%code%", issued.getCode());
                                         message = TextUtil.replace(message, "%expire_minutes%",
@@ -73,8 +83,16 @@ public final class BindingService {
         return repository.bind(playerName, qqId, code);
     }
 
+    public CompletableFuture<IssuedBindCode> issueCode(String playerName) {
+        return repository.issueCode(playerName);
+    }
+
     public CompletableFuture<Optional<BindingRecord>> findByPlayerName(String playerName) {
         return repository.findByPlayerName(playerName);
+    }
+
+    public CompletableFuture<List<BindingRecord>> findAllByPlayerName(String playerName) {
+        return repository.findAllByPlayerName(playerName);
     }
 
     /** Returns the login UUID recorded for this exact, case-sensitive binding name. */
@@ -122,31 +140,23 @@ public final class BindingService {
     }
 
     public CompletableFuture<List<BindingRecord>> unbindByQqId(final String qqId) {
-        return repository.removeByQqIdAndReturnBindings(qqId).thenApply(
-                new java.util.function.Function<List<BindingRecord>, List<BindingRecord>>() {
-                    @Override
-                    public List<BindingRecord> apply(List<BindingRecord> bindings) {
-                        if (bindings == null || bindings.isEmpty()) {
-                            return bindings;
+        return repository.removeByQqIdAndReturnBindings(qqId).thenCompose(bindings -> {
+            List<CompletableFuture<?>> checks = new ArrayList<CompletableFuture<?>>();
+            for (BindingRecord binding : bindings) {
+                final String player = binding.getPlayerName();
+                checks.add(repository.findAllByPlayerName(player).thenAccept(remaining -> {
+                    if (settings.getBinding().isEnabled() && !settings.getBot().permits(player, remaining)) {
+                        try {
+                            platform.disconnectPlayers(java.util.Collections.singletonList(player),
+                                    TextUtil.color(settings.getMessages().getKickAfterUnbind()));
+                        } catch (Throwable failure) {
+                            platform.error("Failed to disconnect player after removing account binding", failure);
                         }
-                        List<String> playerNames = new ArrayList<String>(bindings.size());
-                        for (BindingRecord binding : bindings) {
-                            if (binding != null && binding.getPlayerName() != null) {
-                                playerNames.add(binding.getPlayerName());
-                            }
-                        }
-                        if (!playerNames.isEmpty()) {
-                            try {
-                                platform.disconnectPlayers(
-                                        playerNames,
-                                        TextUtil.color(settings.getMessages().getKickAfterUnbind()));
-                            } catch (Throwable throwable) {
-                                platform.error("Failed to disconnect players after unbinding qq=" + qqId,
-                                        throwable);
-                            }
-                        }
-                        return bindings;
                     }
-                });
+                }));
+            }
+            return CompletableFuture.allOf(checks.toArray(new CompletableFuture<?>[checks.size()]))
+                    .thenApply(ignored -> bindings);
+        });
     }
 }

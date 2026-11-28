@@ -10,7 +10,7 @@ import org.bukkit.OfflinePlayer;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
+import java.util.List;
 
 /** Optional PAPI expansion. SQL runs asynchronously; PAPI callbacks only read bounded snapshots. */
 public final class ShitBotExpansion extends PlaceholderExpansion implements AutoCloseable {
@@ -35,8 +35,13 @@ public final class ShitBotExpansion extends PlaceholderExpansion implements Auto
         ShitBotRuntime runtime = plugin.getRuntime();
         if ("ready".equals(key)) return String.valueOf(!closed && runtime != null && runtime.isReady());
         if ("connected".equals(key)) return String.valueOf(!closed && runtime != null
+                && runtime.getBotClient().isConnected());
+        if ("onebot_connected".equals(key)) return String.valueOf(!closed && runtime != null
                 && runtime.getOneBotClient().isConnected());
-        if (!"bound".equals(key) && !"whitelisted".equals(key) && !"qq".equals(key)) return null;
+        if ("official_connected".equals(key)) return String.valueOf(!closed && runtime != null
+                && runtime.isOfficialBotConnected());
+        if (!"bound".equals(key) && !"whitelisted".equals(key) && !"qq".equals(key)
+                && !"official_id".equals(key) && !"login_allowed".equals(key)) return null;
         if (closed || runtime == null || !runtime.isReady() || player == null) return "";
         String playerName = player.getName();
         if (playerName == null || playerName.isEmpty()) return "";
@@ -49,20 +54,32 @@ public final class ShitBotExpansion extends PlaceholderExpansion implements Auto
             if (entry == null || entry.api != api || now >= entry.expiresAt) {
                 final Entry loading = new Entry(api, now + 10_000L);
                 entries.put(playerName, loading);
-                api.getBinding(playerName).whenComplete((binding, error) -> {
+                api.getBindings(playerName).whenComplete((bindings, error) -> {
                     if (!closed && api.isReady()) {
-                        loading.binding = error == null ? binding : null;
+                        loading.bindings = error == null ? bindings : null;
                         loading.expiresAt = System.currentTimeMillis() + (error == null ? 5_000L : 2_000L);
                     }
                 });
                 entry = loading;
             }
         }
-        Optional<PlayerBinding> binding = entry.binding;
-        if (binding == null) return ""; // Cache miss/failure is unknown, rather than a negative login decision.
-        if ("whitelisted".equals(key)) return String.valueOf(binding.isPresent());
-        if ("bound".equals(key)) return String.valueOf(binding.isPresent() && binding.get().hasQqOwner());
-        return binding.isPresent() ? binding.get().getQqId().orElse("") : "";
+        List<PlayerBinding> bindings = entry.bindings;
+        if (bindings == null) return ""; // Cache miss/failure is unknown, rather than a negative login decision.
+        if ("whitelisted".equals(key)) return String.valueOf(!bindings.isEmpty());
+        if ("login_allowed".equals(key)) {
+            java.util.List<haaa.shitbot.core.database.BindingRecord> records = new java.util.ArrayList<>();
+            for (PlayerBinding binding : bindings) records.add(new haaa.shitbot.core.database.BindingRecord(
+                    binding.getPlayerName(), binding.getPlayerUuid().orElse(null), binding.getQqId().orElse(""),
+                    binding.getCreatedAt(), binding.getUpdatedAt()));
+            return String.valueOf(!runtime.getSettings().getBinding().isEnabled()
+                    || runtime.getSettings().getBot().permits(playerName, records));
+        }
+        for (PlayerBinding binding : bindings) {
+            if ("bound".equals(key) && binding.hasQqOwner()) return "true";
+            if ("qq".equals(key) && "onebot".equals(binding.getPlatform())) return binding.getQqId().orElse("");
+            if ("official_id".equals(key) && "qq-official".equals(binding.getPlatform())) return binding.getQqId().orElse("");
+        }
+        return "bound".equals(key) ? "false" : "";
     }
 
     @Override public void close() {
@@ -74,7 +91,7 @@ public final class ShitBotExpansion extends PlaceholderExpansion implements Auto
     private static final class Entry {
         final ShitBotApi api;
         volatile long expiresAt;
-        volatile Optional<PlayerBinding> binding;
+        volatile List<PlayerBinding> bindings;
         Entry(ShitBotApi api, long expiresAt) {
             this.api = api;
             this.expiresAt = expiresAt;
