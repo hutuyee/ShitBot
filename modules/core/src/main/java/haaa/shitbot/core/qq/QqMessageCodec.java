@@ -25,24 +25,38 @@ public final class QqMessageCodec {
 
     public static GroupMessage decode(String type, JsonElement data, String selfId, QqOfficialSettings settings,
                                       java.util.function.Predicate<String> groupAllowed) {
+        return decode(type, data, selfId, settings, groupAllowed, null);
+    }
+
+    static GroupMessage decode(String type, JsonElement data, String selfId, QqOfficialSettings settings,
+                               java.util.function.Predicate<String> groupAllowed,
+                               java.util.function.Consumer<String> diagnostic) {
         boolean direct = "C2C_MESSAGE_CREATE".equals(type);
         boolean allGroupEvent = "GROUP_MESSAGE_CREATE".equals(type);
-        if (!direct && !"GROUP_AT_MESSAGE_CREATE".equals(type) && !allGroupEvent) return null;
-        if (direct && !settings.isDirectMessages()) return null;
+        if (!direct && !"GROUP_AT_MESSAGE_CREATE".equals(type) && !allGroupEvent) {
+            return ignored(diagnostic, "unsupported message event");
+        }
+        if (direct && !settings.isDirectMessages()) return ignored(diagnostic, "direct-messages is disabled");
         JsonElement author = JsonUtil.get(data, "author");
-        if (JsonUtil.booleanValue(author, "bot", false)) return null;
+        if (JsonUtil.booleanValue(author, "bot", false)) return ignored(diagnostic, "author.bot is true");
         // Use only the sender's unique ID; other OpenID fields never substitute for it.
         String user = JsonUtil.string(author, "id", "");
         String group = direct ? user : JsonUtil.string(data, "group_openid", "");
         String id = JsonUtil.string(data, "id", "");
-        if (!BotIdentity.isOpenId(user) || !BotIdentity.isOpenId(group) || id.isEmpty() || id.length() > 512) return null;
+        if (!BotIdentity.isOpenId(user)) return ignored(diagnostic, "missing or invalid author.id");
+        if (!BotIdentity.isOpenId(group)) return ignored(diagnostic, "missing or invalid group_openid");
+        if (id.isEmpty() || id.length() > 512) return ignored(diagnostic, "missing or invalid message id");
         String content = commandText(data, selfId, settings.getAppId());
         boolean enrollment = haaa.shitbot.core.bot.AllowGroupCommand.isRequest(content);
         if (allGroupEvent && !settings.isReceiveAllGroupMessages() && !enrollment
-                && !mentionsThisBot(data, selfId, settings.getAppId())) return null;
+                && !mentionsThisBot(data, selfId, settings.getAppId())) {
+            return ignored(diagnostic, "receive-all-group-messages is disabled and this bot was not mentioned");
+        }
         String role = JsonUtil.string(author, "member_role", "");
         // Only enrollment requests reach sender-role verification before this group's allowlist.
-        if (!direct && !groupAllowed.test(group) && !enrollment) return null;
+        if (!direct && !groupAllowed.test(group) && !enrollment) {
+            return ignored(diagnostic, "group_openid is not allowed and message is not an allowshitbot request");
+        }
         String name = JsonUtil.string(author, "member_nickname", JsonUtil.string(author, "username", user));
         List<ChatPart> parts = new ArrayList<ChatPart>();
         if (!content.isEmpty()) parts.add(ChatPart.text(content));
@@ -64,11 +78,16 @@ public final class QqMessageCodec {
             String timestamp = JsonUtil.string(data, "timestamp", "");
             if (!timestamp.isEmpty()) createdAt = Math.min(createdAt, OffsetDateTime.parse(timestamp).toInstant().toEpochMilli());
         } catch (DateTimeParseException invalidTimestamp) {
-            return null;
+            return ignored(diagnostic, "invalid message timestamp");
         }
         return new GroupMessage(group, user, selfId,
                 BotIdentity.official(settings.getAppId(), direct ? null : group, user),
                 id, createdAt, direct, content, name, parts, role);
+    }
+
+    private static GroupMessage ignored(java.util.function.Consumer<String> diagnostic, String reason) {
+        if (diagnostic != null) diagnostic.accept(reason);
+        return null;
     }
 
     public static String commandText(JsonElement data, String selfId, String appId) {

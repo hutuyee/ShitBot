@@ -44,13 +44,23 @@ public final class QqBotApi implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Object tokenLock = new Object();
     private final Exchange exchange;
+    private final QqDebugLog debug;
     private volatile Token token;
 
     public QqBotApi(QqOfficialSettings settings) { this(settings, new HttpsExchange(settings)); }
 
+    QqBotApi(QqOfficialSettings settings, QqDebugLog debug) {
+        this(settings, new HttpsExchange(settings), debug);
+    }
+
     QqBotApi(QqOfficialSettings settings, Exchange exchange) {
+        this(settings, exchange, QqDebugLog.DISABLED);
+    }
+
+    QqBotApi(QqOfficialSettings settings, Exchange exchange, QqDebugLog debug) {
         this.settings = settings;
         this.exchange = exchange;
+        this.debug = debug;
         capacity = new Semaphore(settings.getMaximumPendingActions());
         workers = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<Runnable>(settings.getMaximumPendingActions()),
@@ -63,13 +73,19 @@ public final class QqBotApi implements AutoCloseable {
     }
 
     public <T> CompletableFuture<T> submit(Action<T> action) {
-        if (closed.get()) return FutureUtil.failedFuture(new IllegalStateException("QQ official API is closed"));
-        if (!capacity.tryAcquire()) return FutureUtil.failedFuture(
-                new RejectedExecutionException("QQ official pending-action limit reached"));
+        if (closed.get()) {
+            debug.message("API action rejected: client is closed.");
+            return FutureUtil.failedFuture(new IllegalStateException("QQ official API is closed"));
+        }
+        if (!capacity.tryAcquire()) {
+            debug.message("API action rejected: pending-action limit reached.");
+            return FutureUtil.failedFuture(new RejectedExecutionException("QQ official pending-action limit reached"));
+        }
         CompletableFuture<T> result = new CompletableFuture<T>();
         Request request = new Request(result);
         pending.add(request);
         result.whenComplete((value, failure) -> {
+            if (failure != null) debug.failure("API action failed: ", failure);
             pending.remove(request);
             capacity.release();
             if (result.isCancelled()) request.disconnect();
@@ -129,10 +145,14 @@ public final class QqBotApi implements AutoCloseable {
                 Map<String, String> headers = new LinkedHashMap<String, String>();
                 headers.put("Authorization", "QQBot " + current.value);
                 headers.put("X-Union-Appid", settings.getAppId());
+                String operation = method + " " + path;
+                debug.json("HTTP -> " + operation + " (attempt=" + (attempt + 1) + ") ", body, current.value);
                 Response response = exchange.execute(this, method, new URL(settings.getApiBase() + path),
                         headers, body == null ? null : JsonUtil.toBytes(body));
+                debug.response("HTTP <- " + operation + " (status=" + response.status + ") ", response.body, current.value);
                 // An explicit authentication rejection has not accepted the message. Retry it once.
                 if (response.status == 401 && attempt == 0) {
+                    debug.message("HTTP authentication rejected (401); refreshing access token and retrying once.");
                     synchronized (tokenLock) { if (token == current) token = null; }
                     continue;
                 }
@@ -140,6 +160,7 @@ public final class QqBotApi implements AutoCloseable {
                     return checkedJson(response);
                 } catch (ApiFailure failure) {
                     if (attempt == 0 && failure.code == 11243) {
+                        debug.message("HTTP authentication rejected (11243); refreshing access token and retrying once.");
                         synchronized (tokenLock) { if (token == current) token = null; }
                         continue;
                     }
@@ -157,7 +178,9 @@ public final class QqBotApi implements AutoCloseable {
                 throw new IOException("Invalid QQ upload destination");
             }
             // Presigned uploads never receive the bot's authentication headers.
+            debug.message("HTTP -> PUT <presigned upload URL omitted> (bytes=" + bytes.length + ").");
             Response response = exchange.execute(this, "PUT", url, Collections.<String, String>emptyMap(), bytes);
+            debug.message("HTTP <- PUT <presigned upload URL omitted> (status=" + response.status + ").");
             if (response.status < 200 || response.status >= 300) throw failure(response.status, null);
         }
     }
@@ -172,14 +195,19 @@ public final class QqBotApi implements AutoCloseable {
             JsonObject body = new JsonObject();
             body.addProperty("appId", settings.getAppId());
             body.addProperty("clientSecret", settings.getClientSecret());
-            JsonObject response = checkedJson(exchange.execute(request, "POST", new URL(TOKEN_URL),
-                    Collections.<String, String>emptyMap(), JsonUtil.toBytes(body)));
+            debug.message("HTTP -> POST /app/getAppAccessToken (credentials omitted).");
+            Response tokenResponse = exchange.execute(request, "POST", new URL(TOKEN_URL),
+                    Collections.<String, String>emptyMap(), JsonUtil.toBytes(body));
+            debug.message("HTTP <- POST /app/getAppAccessToken (status=" + tokenResponse.status + ").");
+            JsonObject response = checkedJson(tokenResponse);
             String value = JsonUtil.string(response, "access_token", "");
             long expires = JsonUtil.longValue(response, "expires_in", 0);
             if (value.isEmpty() || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0
                     || expires <= 0 || expires > 86400) throw new IOException("Invalid QQ official token response");
             long refreshAfter = Math.max(1, expires - Math.min(55, Math.max(1, expires / 10)));
             current = new Token(value, System.nanoTime() + TimeUnit.SECONDS.toNanos(refreshAfter));
+            debug.accessToken(value);
+            debug.message("Access token refreshed (expires_in=" + expires + "s).");
             token = current;
             return current;
         }

@@ -42,6 +42,7 @@ public final class QqBotClient implements BotClient {
     private final QqOfficialSettings settings;
     private final PlatformBridge platform;
     private final QqBotApi api;
+    private final QqDebugLog debug;
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
             new NamedThreadFactory("shitbot-qq-gateway", true));
     private final ExecutorService connector = Executors.newSingleThreadExecutor(
@@ -72,14 +73,28 @@ public final class QqBotClient implements BotClient {
     public void setGroupAllowlist(haaa.shitbot.core.config.GroupAllowlist groups) { groupAllowlist = groups; }
 
     public QqBotClient(QqOfficialSettings settings, PlatformBridge platform) {
-        this(settings, platform, new QqBotApi(settings), null);
+        this(settings, false, platform);
+    }
+
+    public QqBotClient(QqOfficialSettings settings, boolean debug, PlatformBridge platform) {
+        this(settings, platform, new QqDebugLog(debug, settings, platform));
+    }
+
+    private QqBotClient(QqOfficialSettings settings, PlatformBridge platform, QqDebugLog debug) {
+        this(settings, platform, new QqBotApi(settings, debug), null, debug);
     }
 
     QqBotClient(QqOfficialSettings settings, PlatformBridge platform, QqBotApi api,
                 WebSocketTransport.Factory transportFactory) {
+        this(settings, platform, api, transportFactory, QqDebugLog.DISABLED);
+    }
+
+    QqBotClient(QqOfficialSettings settings, PlatformBridge platform, QqBotApi api,
+                WebSocketTransport.Factory transportFactory, QqDebugLog debug) {
         this.settings = settings;
         this.platform = platform;
         this.api = api;
+        this.debug = debug;
         this.transportFactory = transportFactory;
         selfId = settings.getAppId();
     }
@@ -102,6 +117,12 @@ public final class QqBotClient implements BotClient {
     @Override public void start() {
         if (closed.get() || !started.compareAndSet(false, true)) return;
         platform.info("Starting QQ official bot (AppID=" + settings.getAppId() + ").");
+        debug.message("Debug enabled (api=" + settings.getApiBase()
+                + ", direct-messages=" + settings.isDirectMessages()
+                + ", receive-all-group-messages=" + settings.isReceiveAllGroupMessages()
+                + ", allow-all-groups=" + settings.isAllowAllGroups()
+                + ", allowed-groups=" + getTargetGroupIds().size()
+                + ", proactive-messages=" + settings.isProactiveMessages() + ").");
         execute(this::connect);
     }
 
@@ -109,6 +130,7 @@ public final class QqBotClient implements BotClient {
         if (closed.get() || stopped || connecting || connection != null) return;
         connecting = true;
         final long attempt = ++generation;
+        debug.message("Discovering gateway (attempt=" + attempt + ", resume=" + (sessionId != null) + ").");
         api.submit(request -> {
             JsonObject response = request.json("GET", "/gateway", null);
             return new Gateway(URI.create(JsonUtil.string(response, "url", "")), request.accessToken());
@@ -137,6 +159,7 @@ public final class QqBotClient implements BotClient {
         Connection next = new Connection(gateway.token);
         try {
             validateGateway(gateway.uri);
+            debug.message("Connecting WebSocket (host=" + gateway.uri.getHost() + ").");
             next.transport = transportFactory().create(gateway.uri,
                     Collections.singletonMap("User-Agent", "ShitBot-QQOfficial/1.0"),
                     settings.getConnectTimeoutSeconds() * 1000, 0, MAX_FRAME_BYTES, next);
@@ -151,6 +174,7 @@ public final class QqBotClient implements BotClient {
                         execute(() -> reconnect(next, false, "gateway connection did not open"));
                     }
                 } catch (Exception error) {
+                    debug.failure("WebSocket connection failed: ", error);
                     execute(() -> reconnect(next, false, "gateway connection failed"));
                 } finally {
                     if (closed.get() || connection != next) next.abort();
@@ -190,6 +214,7 @@ public final class QqBotClient implements BotClient {
         if (closed.get() || source.aborted.get() || connection != source) return;
         try {
             JsonElement frame = JsonUtil.parse(text);
+            debug.json("WS <- ", frame);
             int op = JsonUtil.integer(frame, "op", -1);
             if (op == 10) {
                 if (source.hello) throw new IOException("Duplicate gateway Hello");
@@ -226,8 +251,11 @@ public final class QqBotClient implements BotClient {
                 reconnect(source, true, "session invalidated; identifying again");
             } else if (op == 0) {
                 dispatch(source, frame);
+            } else {
+                debug.message("Ignored gateway opcode " + op + '.');
             }
         } catch (Exception error) {
+            debug.failure("Gateway payload or handler failed: ", error);
             reconnect(source, false, "invalid gateway payload or message handler failure");
         }
     }
@@ -251,10 +279,15 @@ public final class QqBotClient implements BotClient {
             if (sessionId == null) throw new IOException("Resume without a session");
             ready(source);
         } else {
-            if (nextSequence >= 0 && nextSequence <= sequence) return;
+            if (nextSequence >= 0 && nextSequence <= sequence) {
+                debug.message("Event ignored (event=" + type + "): sequence=" + nextSequence
+                        + " was already processed (last=" + sequence + ").");
+                return;
+            }
             if (!source.hello || sessionId == null) throw new IOException("Dispatch before authentication");
             String group = JsonUtil.string(data, "group_openid", "");
-            GroupMessage message = QqMessageCodec.decode(type, data, selfId, settings, this::isGroupAllowed);
+            GroupMessage message = QqMessageCodec.decode(type, data, selfId, settings, this::isGroupAllowed,
+                    reason -> debug.message("Event ignored (event=" + type + "): " + reason));
             boolean groupMessageEvent = "GROUP_AT_MESSAGE_CREATE".equals(type) || "GROUP_MESSAGE_CREATE".equals(type);
             boolean enrollmentText = haaa.shitbot.core.bot.AllowGroupCommand.isRequest(
                     QqMessageCodec.commandText(data, selfId, settings.getAppId()));
@@ -272,7 +305,10 @@ public final class QqBotClient implements BotClient {
                         + "); message is not an accepted allowshitbot request. Use @bot allowshitbot or @bot /allowshitbot.");
             }
             Consumer<GroupMessage> target = consumer;
+            if (message != null && target == null) debug.message("Event ignored: no group message handler is registered.");
             if (message != null && target != null && register(message, data)) {
+                debug.message("Dispatching message (event=" + type + ", target=" + message.getGroupKey()
+                        + ", message-id=" + message.getMessageId() + ").");
                 try {
                     target.accept(message);
                 } catch (RuntimeException failedHandler) {
@@ -288,10 +324,16 @@ public final class QqBotClient implements BotClient {
     private boolean register(GroupMessage message, JsonElement data) {
         long now = System.currentTimeMillis();
         QqMessageCodec.ReplyContext context = new QqMessageCodec.ReplyContext(message, settings.getGroupReplyLimit());
-        if (context.isExpired(now)) return false;
+        if (context.isExpired(now)) {
+            debug.message("Message ignored: passive reply context has expired.");
+            return false;
+        }
         synchronized (contextLock) {
             String key = QqMessageCodec.deduplicationKey(message, data);
-            if (seenMessages.containsKey(key)) return false;
+            if (seenMessages.containsKey(key)) {
+                debug.message("Message ignored: duplicate message ID and index.");
+                return false;
+            }
             seenMessages.put(key, now);
             trim(seenMessages, MAX_CACHED_MESSAGES);
             String replyKey = replyKey(message);
@@ -338,6 +380,7 @@ public final class QqBotClient implements BotClient {
         if (closed.get() || stopped || (reconnectTask != null && !reconnectTask.isDone())) return;
         int delay = reconnectSeconds;
         reconnectSeconds = Math.min(60, reconnectSeconds * 2);
+        debug.message("Reconnect scheduled in " + delay + "s plus jitter (resume=" + (sessionId != null) + ").");
         reconnectTask = scheduler.schedule(() -> {
             reconnectTask = null;
             connect();
@@ -353,7 +396,10 @@ public final class QqBotClient implements BotClient {
         try {
             // Official passive replies mention the sender automatically via msg_id.
             return sendText(message.getGroupKey(), message.isDirectMessage(), text, null, context(message));
-        } catch (RuntimeException invalid) { return FutureUtil.failedFuture(invalid); }
+        } catch (RuntimeException invalid) {
+            debug.failure("Text reply rejected: ", invalid);
+            return FutureUtil.failedFuture(invalid);
+        }
     }
     private CompletableFuture<JsonElement> sendText(String target, boolean direct, String text,
                                                     String at, QqMessageCodec.ReplyContext context) {
@@ -374,7 +420,10 @@ public final class QqBotClient implements BotClient {
     @Override public CompletableFuture<JsonElement> replyImage(GroupMessage message, byte[] image, String fileName) {
         try {
             return sendImage(message.getGroupKey(), message.isDirectMessage(), image, fileName, context(message));
-        } catch (RuntimeException invalid) { return FutureUtil.failedFuture(invalid); }
+        } catch (RuntimeException invalid) {
+            debug.failure("Image reply rejected: ", invalid);
+            return FutureUtil.failedFuture(invalid);
+        }
     }
     private CompletableFuture<JsonElement> sendImage(String target, boolean direct, byte[] image,
                                                      String fileName, QqMessageCodec.ReplyContext context) {
@@ -398,7 +447,10 @@ public final class QqBotClient implements BotClient {
         });
     }
     private String targetPath(String target, boolean direct) { return "/v2/" + (direct ? "users/" : "groups/") + target; }
-    private CompletableFuture<JsonElement> unavailable(String reason) { return FutureUtil.failedFuture(new IllegalStateException(reason)); }
+    private CompletableFuture<JsonElement> unavailable(String reason) {
+        debug.message("Send rejected: " + reason);
+        return FutureUtil.failedFuture(new IllegalStateException(reason));
+    }
 
     private void execute(Runnable action) {
         if (closed.get()) return;
@@ -411,6 +463,7 @@ public final class QqBotClient implements BotClient {
 
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        debug.message("Stopping QQ official bot.");
         Connection current = connection;
         if (current != null) current.abort();
         scheduler.shutdownNow();
@@ -435,10 +488,13 @@ public final class QqBotClient implements BotClient {
         ScheduledFuture<?> handshakeDeadline;
         Connection(String token) { this.token = token; }
 
-        @Override public void onOpen() { }
+        @Override public void onOpen() {
+            if (!closed.get() && !aborted.get()) debug.message("WebSocket opened; waiting for Hello and authentication.");
+        }
         @Override public void onText(String text) {
             if (closed.get() || aborted.get()) return;
             if (text == null || text.length() > MAX_FRAME_BYTES || !inboundCapacity.tryAcquire()) {
+                debug.message("Gateway input rejected: null/oversized frame or inbound queue is full.");
                 execute(() -> reconnect(this, false, "inbound gateway limit reached"));
                 abort();
                 return;
@@ -452,6 +508,7 @@ public final class QqBotClient implements BotClient {
         @Override public void onClose(int code, String reason, boolean remote) {
             execute(() -> {
                 if (connection != this) return;
+                debug.message("WebSocket closed (code=" + code + ", remote=" + remote + ").");
                 if (code == 4001 || code == 4002 || code == 4004 || code == 4010 || code == 4011
                         || code == 4012 || code == 4013 || code == 4014 || code == 4914 || code == 4915) {
                     stopped = true;
@@ -466,6 +523,7 @@ public final class QqBotClient implements BotClient {
             });
         }
         @Override public void onError(Throwable error) {
+            debug.failure("WebSocket transport error: ", error);
             execute(() -> reconnect(this, false, "gateway transport error"));
         }
         void heartbeat() {
@@ -478,11 +536,18 @@ public final class QqBotClient implements BotClient {
             JsonObject frame = new JsonObject();
             frame.addProperty("op", op);
             frame.add("d", data);
+            debug.json("WS -> ", frame);
             try {
                 transport.sendText(JsonUtil.toJson(frame)).whenComplete((ignored, error) -> {
-                    if (error != null) execute(() -> reconnect(this, false, "gateway send failed"));
+                    if (error != null) {
+                        debug.failure("WebSocket send failed: ", error);
+                        execute(() -> reconnect(this, false, "gateway send failed"));
+                    }
                 });
-            } catch (RuntimeException failure) { reconnect(this, false, "gateway send failed"); }
+            } catch (RuntimeException failure) {
+                debug.failure("WebSocket send failed: ", failure);
+                reconnect(this, false, "gateway send failed");
+            }
         }
         void abort() {
             if (!aborted.compareAndSet(false, true)) return;

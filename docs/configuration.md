@@ -70,7 +70,9 @@ BungeeCord 开启自动更新时，会沿用 `/shitbot update` 的流程，同�
 debug: true
 ```
 
-开启后会输出 OneBot token 是否已配置、发送给 QQ 的请求 JSON 和 QQ 返回的原始 JSON；日志会隐藏已配置的 token，连接日志不输出 URL 路径、用户信息或查询参数。启用高级图片模板时，只加载插件数据目录下的 `components/image-renderer/<版本>/ShitBotRenderer-<版本>.jar`，不会下载渲染组件。`<版本>` 取自 `custom-image-templates.component.version`，留空时使用当前平台插件版本。
+开启后会输出 OneBot token 是否已配置、发送给 QQ 的请求 JSON 和 QQ 返回的原始 JSON；日志会隐藏已配置的 token，连接日志不输出 URL 路径、用户信息或查询参数。QQ 官方适配器使用同一开关，以 `[debug] [QQ official]` 输出网关收发 JSON、HTTP 请求/响应与状态码、token 刷新状态、消息过滤原因和重连过程；ClientSecret、AccessToken、会话 ID、媒体凭据和上传地址会隐藏，图片 Base64 不会写入日志，过长的内容会截断。修改开关后执行 `/shitbot reload` 或重启服务生效。
+
+启用高级图片模板时，只加载插件数据目录下的 `components/image-renderer/<版本>/ShitBotRenderer-<版本>.jar`，不会下载渲染组件。`<版本>` 取自 `custom-image-templates.component.version`，留空时使用当前平台插件版本。
 
 本地 JAR 仍会检查大小、组件服务入口和内嵌版本，但会跳过 SHA-256、`.sig` 和公钥校验；本地 JAR 缺失或无效时直接报错，不会回退到 Release 下载。调试结束后请关闭此选项，因为消息内容仍可能包含绑定验证码等敏感信息。
 

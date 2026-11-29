@@ -148,7 +148,9 @@ binding:
 
 `/shitbot status` 分别显示 OneBot 与官方连接状态。新语言文本会按已有规则补齐；若自定义了 `status.template`，可添加 `%qq_official%`。
 
-官方接口错误日志只含 HTTP 状态、数字错误码和安全的 trace ID，不打印 ClientSecret、AccessToken 或原始消息包。错误码 `4014` 表示所订阅事件无权限；`4914`、`4915` 等不会无休止重连，修正应用权限、状态或环境后重载。连接维护错误会退避重连；已明确失败的消息或结果不确定的发送不会盲目重放。
+官方接口的常规错误日志只含 HTTP 状态、数字错误码和安全的 trace ID。需要进一步排查时，在 `config.yml` 顶层设置 `debug: true`，执行 `/shitbot reload` 后查看 `[debug] [QQ official]` 日志：包括网关收发、HTTP 请求/响应、心跳、重连和具体过滤原因，例如 `missing or invalid author.id`、群未授权或消息重复。ClientSecret、AccessToken、会话 ID、媒体凭据、上传地址和图片 Base64 会隐藏，长日志会截断；消息正文仍可能含绑定验证码，排查后请关闭 debug。
+
+错误码 `4014` 表示所订阅事件无权限；`4914`、`4915` 等不会无休止重连，修正应用权限、状态或环境后重载。连接维护错误会退避重连；已明确失败的消息或结果不确定的发送不会盲目重放。
 
 ## 对照文档
 

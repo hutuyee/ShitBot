@@ -127,7 +127,9 @@ Spigot `deployment.role: backend` activates neither adapter. Backends still chec
 
 Schema v8 preserves old associations as `onebot`, widens account identity storage and enforces unique `(player_name, platform)` ownership. Back up the database before upgrading and stop older instances sharing it. Version 7 cannot read the upgraded schema.
 
-Status reports show both adapter states. Existing customized status templates may add `%qq_official%`. Logs use HTTP status, numeric error codes and a safe trace ID; secrets and raw official payloads are not logged. Non-retryable gateway errors stop reconnect attempts until configuration/application state is corrected and the runtime is reloaded.
+Status reports show both adapter states. Existing customized status templates may add `%qq_official%`. Regular error logs use HTTP status, numeric error codes and a safe trace ID. Set top-level `debug: true` in `config.yml` and run `/shitbot reload` for `[debug] [QQ official]` diagnostics covering gateway/HTTP traffic, heartbeats, reconnection, and specific rejection reasons such as invalid `author.id`, unapproved groups, or duplicate messages. Credentials, session IDs, media credentials, upload URLs, and image Base64 are redacted; long content is truncated. Message text may still contain binding codes, so disable debug after troubleshooting.
+
+Non-retryable gateway errors stop reconnect attempts until configuration/application state is corrected and the runtime is reloaded.
 
 See the [official WebSocket guide](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html), [access tokens](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html) and [message rules](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html).
 

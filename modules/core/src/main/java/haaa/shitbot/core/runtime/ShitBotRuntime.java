@@ -105,7 +105,7 @@ public final class ShitBotRuntime implements AutoCloseable {
             clients.put(BotIdentity.ONEBOT, oneBotClient);
         }
         this.officialClient = settings.getBot().usesOfficial()
-                ? new QqBotClient(settings.getBot().getOfficial(), platform) : null;
+                ? new QqBotClient(settings.getBot().getOfficial(), settings.isDebug(), platform) : null;
         if (officialClient != null) clients.put(BotIdentity.QQ_OFFICIAL, officialClient);
         this.botClient = new MultiBotClient(clients);
         this.groupAllowlist = new haaa.shitbot.core.config.GroupAllowlist(settings, platform);
