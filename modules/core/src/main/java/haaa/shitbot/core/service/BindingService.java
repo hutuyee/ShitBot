@@ -83,6 +83,13 @@ public final class BindingService {
         return repository.bind(playerName, qqId, code);
     }
 
+    public CompletableFuture<BindResult> bind(String playerName,
+                                              String qqId,
+                                              String code,
+                                              boolean allowCrossPlatformGrace) {
+        return repository.bind(playerName, qqId, code, allowCrossPlatformGrace);
+    }
+
     public CompletableFuture<IssuedBindCode> issueCode(String playerName) {
         return repository.issueCode(playerName);
     }

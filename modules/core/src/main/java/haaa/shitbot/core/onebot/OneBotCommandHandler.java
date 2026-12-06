@@ -2,6 +2,8 @@ package haaa.shitbot.core.onebot;
 
 import com.google.gson.JsonElement;
 import haaa.shitbot.core.bot.BotClient;
+import haaa.shitbot.core.bot.BotCoordination;
+import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.database.BindResult;
 import haaa.shitbot.core.platform.PlatformBridge;
@@ -71,8 +73,12 @@ public final class OneBotCommandHandler {
         if (settings.getOneBot().getBindCommand().isEnabled()) {
             Match bindMatch = matchPrefix(raw, settings.getOneBot().getBindCommand().getAliases());
             if (bindMatch != null) {
+                if (!BotCoordination.allowsBind(settings.getBot(), client, message.getPlatform())) {
+                    return true;
+                }
                 if (!isCoolingDown(message, "bind")) {
-                    handleBind(message, bindMatch.remaining);
+                    handleBind(message, bindMatch.remaining,
+                            BotCoordination.shouldReplyBind(settings.getBot(), client, message.getPlatform()));
                 }
                 return true;
             }
@@ -80,6 +86,10 @@ public final class OneBotCommandHandler {
 
         if (settings.getOneBot().getOnlineImageCommand().isEnabled()
                 && matchesExact(raw, settings.getOneBot().getOnlineImageCommand().getAliases())) {
+            if (!BotCoordination.allows(settings.getBot(), client,
+                    BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                return true;
+            }
             if (!isCoolingDown(message, "online")) {
                 handleOnlineImage(message);
             }
@@ -88,6 +98,10 @@ public final class OneBotCommandHandler {
         if (settings.getOneBot().getInventoryCommand().isEnabled()) {
             Match inventoryMatch = matchPrefix(raw, settings.getOneBot().getInventoryCommand().getAliases());
             if (inventoryMatch != null) {
+                if (!BotCoordination.allows(settings.getBot(), client,
+                        BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                    return true;
+                }
                 String requestedPlayer = inventoryMatch.remaining.trim();
                 if (!requestedPlayer.isEmpty() && !TextUtil.isValidPlayerName(requestedPlayer)) {
                     reply(message, settings.getOneBot().getInventoryCommand().getUsage(), null, null);
@@ -101,6 +115,10 @@ public final class OneBotCommandHandler {
         if (settings.getOneBot().getProfileCommand().isEnabled()) {
             Match profileMatch = matchPrefix(raw, settings.getOneBot().getProfileCommand().getAliases());
             if (profileMatch != null) {
+                if (!BotCoordination.allows(settings.getBot(), client,
+                        BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                    return true;
+                }
                 String requestedPlayer = profileMatch.remaining.trim();
                 if (!requestedPlayer.isEmpty() && !TextUtil.isValidPlayerName(requestedPlayer)) {
                     reply(message, settings.getOneBot().getProfileCommand().getUsage(), null, null);
@@ -114,26 +132,33 @@ public final class OneBotCommandHandler {
         return false;
     }
 
-    private void handleBind(final GroupMessage message, String arguments) {
+    private void handleBind(final GroupMessage message, String arguments, final boolean shouldReply) {
         String cleanArguments = arguments == null ? "" : arguments.trim();
         int separator = lastWhitespace(cleanArguments);
         String playerNameArgument = separator < 0 ? "" : cleanArguments.substring(0, separator).trim();
         String codeArgument = separator < 0 ? "" : cleanArguments.substring(separator + 1).trim();
         if (!TextUtil.isValidPlayerName(playerNameArgument) || codeArgument.isEmpty()) {
-            reply(message, settings.getMessages().getBindUsage(), null, null);
+            if (shouldReply) {
+                reply(message, settings.getMessages().getBindUsage(), null, null);
+            }
             return;
         }
         final String playerName = playerNameArgument;
         final String code = codeArgument;
         final String qqId = message.getBindingId();
 
-        bindingService.bind(playerName, qqId, code).whenComplete(
+        bindingService.bind(playerName, qqId, code, settings.getBot().sharesBindCodeAcrossPlatforms()).whenComplete(
                 new java.util.function.BiConsumer<BindResult, Throwable>() {
                     @Override
                     public void accept(BindResult result, Throwable throwable) {
                         if (throwable != null) {
                             platform.error("QQ binding database operation failed", FutureUtil.unwrap(throwable));
-                            reply(message, settings.getMessages().getBindDatabaseError(), playerName, qqId);
+                            if (shouldReply) {
+                                reply(message, settings.getMessages().getBindDatabaseError(), playerName, qqId);
+                            }
+                            return;
+                        }
+                        if (!shouldReply) {
                             return;
                         }
                         String template;

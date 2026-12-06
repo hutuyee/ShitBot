@@ -13,6 +13,8 @@ import haaa.shitbot.core.database.BindingRepository;
 import haaa.shitbot.core.image.CustomImageService;
 import haaa.shitbot.core.onebot.GroupMessage;
 import haaa.shitbot.core.bot.BotClient;
+import haaa.shitbot.core.bot.BotCoordination;
+import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 import haaa.shitbot.core.util.TextUtil;
@@ -27,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class EasyConsoleService {
     private final ConsoleSettings settings;
+    private final BotSettings botSettings;
     private final Settings.Image imageSettings;
     private final Translations translations;
     private final PlatformBridge platform;
@@ -42,7 +45,19 @@ public final class EasyConsoleService {
                               BindingRepository repository,
                               CustomImageService customImageService,
                               BotClient client) {
+        this(settings, null, imageSettings, translations, platform, repository, customImageService, client);
+    }
+
+    public EasyConsoleService(ConsoleSettings settings,
+                              BotSettings botSettings,
+                              Settings.Image imageSettings,
+                              Translations translations,
+                              PlatformBridge platform,
+                              BindingRepository repository,
+                              CustomImageService customImageService,
+                              BotClient client) {
         this.settings = settings;
+        this.botSettings = botSettings;
         this.imageSettings = imageSettings;
         this.translations = translations;
         this.platform = platform;
@@ -77,6 +92,9 @@ public final class EasyConsoleService {
         if (settings.getTps().isEnabled()) {
             TargetMatch tpsMatch = matchTarget(raw, settings.getTps().getAliases());
             if (tpsMatch != null) {
+                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                    return true;
+                }
                 if (!tpsMatch.isValid()) {
                     reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
                             firstAlias(settings.getTps().getAliases()), "");
@@ -94,6 +112,9 @@ public final class EasyConsoleService {
             }
             TargetMatch shortcutMatch = matchTarget(raw, shortcut.getAliases());
             if (shortcutMatch != null) {
+                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                    return true;
+                }
                 if (!shortcutMatch.isValid()) {
                     reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
                             firstAlias(shortcut.getAliases()), "");
@@ -111,6 +132,9 @@ public final class EasyConsoleService {
             }
             CommandMatch match = matchCommand(raw, command.getAliases());
             if (match != null) {
+                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                    return true;
+                }
                 if (command.getPlayerSource() == ConsoleSettings.PlayerSource.ARGUMENT
                         && !TextUtil.isValidPlayerName(match.arguments)) {
                     reply(message, command.getUsageMessage(), "", platform.getPlatformName(),

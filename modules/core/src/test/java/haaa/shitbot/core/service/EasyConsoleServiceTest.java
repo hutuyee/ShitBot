@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.bot.BotIdentity;
+import haaa.shitbot.core.bot.MultiBotClient;
 import haaa.shitbot.core.config.ImageTemplate;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.config.SettingsFactory;
@@ -43,6 +44,10 @@ public class EasyConsoleServiceTest {
         return new GroupMessage("group", "author", "bot",
                 BotIdentity.official("123", "group", "author"),
                 "msg-1", System.currentTimeMillis(), false, text, "Tester", null);
+    }
+
+    private GroupMessage oneBotMessage(String text) {
+        return new GroupMessage(123456L, 234567L, 345678L, text, "OneBotTester");
     }
 
     @Test
@@ -127,12 +132,75 @@ public class EasyConsoleServiceTest {
         }
     }
 
+    @Test
+    public void consoleCommandsFollowPlatformPriorityAndFailOverOnDisconnect() throws Exception {
+        MapConfigSource mainSource = new MapConfigSource()
+                .put("bot.platform", "both")
+                .put("bot.coordination.commands", "priority")
+                .put("qq-official.app-id", "123")
+                .put("qq-official.client-secret", "secret");
+        MapConfigSource consoleSource = new MapConfigSource()
+                .put("enabled", true)
+                .put("command-cooldown-seconds", 0)
+                .put("tps.enabled", true)
+                .put("tps.aliases", Arrays.asList("TPS"))
+                .put("tps.message", "TPS:%result%")
+                .put("shortcuts.other.enabled", true)
+                .put("shortcuts.other.aliases", Collections.singletonList("pingcmd"))
+                .put("shortcuts.other.command", "ping")
+                .put("shortcuts.other.permission", "")
+                .put("shortcuts.other.allow-unbound", true)
+                .put("shortcuts.other.message", "OTHER:%result%");
+
+        Translations translations = new Translations("zh_CN", mainSource, mainSource);
+        ImageTemplate template = new ImageTemplate("default", mainSource, mainSource);
+        Settings settings = SettingsFactory.create(mainSource, translations, template, template);
+        ConsoleSettings consoleSettings = ConsoleSettingsFactory.create(consoleSource, translations);
+
+        RecordingPlatform platform = new RecordingPlatform(temporary.getRoot().toPath());
+        RecordingBotClient onebot = new RecordingBotClient();
+        RecordingBotClient official = new RecordingBotClient();
+        java.util.Map<String, BotClient> clients = new java.util.LinkedHashMap<String, BotClient>();
+        clients.put(BotIdentity.ONEBOT, onebot);
+        clients.put(BotIdentity.QQ_OFFICIAL, official);
+        MultiBotClient multi = new MultiBotClient(clients);
+
+        DatabaseManager database = new DatabaseManager(settings.getDatabase(), platform);
+        BindingRepository bindings = new BindingRepository(database, settings.getBinding(), translations);
+        InventorySnapshotRepository inventoryRepo = new InventorySnapshotRepository(database);
+        PlayerStatsRepository statsRepo = new PlayerStatsRepository(database);
+        PlayerProfileService profileService = new PlayerProfileService(settings, platform, statsRepo);
+        InventoryService inventoryService = new InventoryService(
+                settings.getInventory(), translations, platform, bindings, inventoryRepo);
+        CustomImageService customImages = new CustomImageService(settings, platform, profileService, inventoryService);
+
+        try {
+            EasyConsoleService service = new EasyConsoleService(
+                    consoleSettings, settings.getBot(), settings.getImage(), translations,
+                    platform, bindings, customImages, multi);
+
+            assertTrue(service.handle(officialMessage("/tps survival")));
+            assertTrue(official.texts.isEmpty());
+            assertTrue(service.handle(oneBotMessage("tps survival")));
+            assertEquals("TPS:20.0@survival", onebot.awaitText(1));
+
+            onebot.connected = false;
+            assertTrue(service.handle(officialMessage("/pingcmd")));
+            assertEquals("OTHER:pong:ping", official.awaitText(1));
+        } finally {
+            inventoryService.close();
+            customImages.close();
+            database.close();
+        }
+    }
+
     private static final class RecordingBotClient implements BotClient {
         private final List<String> texts = Collections.synchronizedList(new ArrayList<String>());
+        private boolean connected = true;
 
         @Override public void start() { }
         @Override public void close() { }
-        @Override public boolean isConnected() { return true; }
+        @Override public boolean isConnected() { return connected; }
         @Override public List<String> getTargetGroupIds() { return Collections.emptyList(); }
         @Override public void setGroupMessageConsumer(Consumer<GroupMessage> consumer) { }
         @Override public void setConnectedListener(Runnable listener) { }

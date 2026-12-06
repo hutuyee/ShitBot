@@ -48,6 +48,7 @@ public final class BindingRepository {
     private final Settings.Binding settings;
     private final Translations translations;
     private final Object[] bindLocks = new Object[BIND_LOCK_STRIPES];
+    private final CrossPlatformBindCache crossPlatformCodes = new CrossPlatformBindCache();
 
     public BindingRepository(DatabaseManager database,
                              Settings.Binding settings,
@@ -155,6 +156,9 @@ public final class BindingRepository {
                         statement.setString(1, cleanQq);
                         statement.executeUpdate();
                     }
+                    for (BindingRecord binding : bindings) {
+                        crossPlatformCodes.invalidate(binding.getPlayerName());
+                    }
                     return bindings;
                 }
             }
@@ -174,6 +178,7 @@ public final class BindingRepository {
             public BindResult apply(Connection connection) throws SQLException {
                 // Use the same lock order as verification-code binding.
                 readCode(connection, cleanName, database.getType() == Settings.Database.Type.MYSQL);
+                crossPlatformCodes.invalidate(cleanName);
                 Optional<BindingRecord> existing = findByPlayerName(connection, cleanName, false, BotIdentity.platform(cleanQq));
                 if (existing.isPresent()) {
                     return cleanQq.equals(existing.get().getQqId())
@@ -217,6 +222,7 @@ public final class BindingRepository {
             @Override
             public Optional<BindingRecord> apply(Connection connection) throws SQLException {
                 readCode(connection, cleanName, database.getType() == Settings.Database.Type.MYSQL);
+                crossPlatformCodes.invalidate(cleanName);
                 Optional<BindingRecord> existing = findByPlayerName(connection, cleanName, true);
                 try (PreparedStatement statement = connection.prepareStatement(
                         "DELETE FROM shitbot_bindings WHERE player_name=?")) {
@@ -276,6 +282,7 @@ public final class BindingRepository {
                 }
 
                 String code = generateCode();
+                crossPlatformCodes.invalidate(cleanName);
                 String salt = HashUtil.toHex(HashUtil.randomBytes(16));
                 String hash = HashUtil.sha256Hex(salt, code);
                 long expiresAt = now + settings.getExpireMinutes() * 60_000L;
@@ -357,6 +364,13 @@ public final class BindingRepository {
     }
 
     public CompletableFuture<BindResult> bind(final String playerName, final String qqId, final String submittedCode) {
+        return bind(playerName, qqId, submittedCode, false);
+    }
+
+    public CompletableFuture<BindResult> bind(final String playerName,
+                                              final String qqId,
+                                              final String submittedCode,
+                                              final boolean allowCrossPlatformGrace) {
         if (!TextUtil.isValidPlayerName(playerName) || !TextUtil.isValidBindingId(qqId)
                 || submittedCode == null || submittedCode.trim().isEmpty()) {
             return CompletableFuture.completedFuture(BindResult.of(BindResult.Status.INVALID_INPUT));
@@ -369,7 +383,7 @@ public final class BindingRepository {
             @Override
             public BindResult apply(Connection connection) throws SQLException {
                 synchronized (lock) {
-                    return bindInTransaction(connection, cleanName, cleanQq, cleanCode);
+                    return bindInTransaction(connection, cleanName, cleanQq, cleanCode, allowCrossPlatformGrace);
                 }
             }
         });
@@ -378,15 +392,32 @@ public final class BindingRepository {
     private BindResult bindInTransaction(Connection connection,
                                              String playerName,
                                              String qqId,
-                                             String submittedCode) throws SQLException {
+                                             String submittedCode,
+                                             boolean allowCrossPlatformGrace) throws SQLException {
         long now = System.currentTimeMillis();
+        String platform = BotIdentity.platform(qqId);
         CodeRow codeRow = readCode(
                 connection,
                 playerName,
                 database.getType() == Settings.Database.Type.MYSQL);
 
         if (codeRow == null) {
-            return BindResult.of(BindResult.Status.EXPIRED_OR_MISSING);
+            if (!allowCrossPlatformGrace) {
+                return BindResult.of(BindResult.Status.EXPIRED_OR_MISSING);
+            }
+            CrossPlatformBindCache.MatchStatus match =
+                    crossPlatformCodes.inspect(playerName, platform, submittedCode, now);
+            if (match == CrossPlatformBindCache.MatchStatus.INVALID_CODE) {
+                return BindResult.of(BindResult.Status.INVALID_CODE);
+            }
+            if (match == CrossPlatformBindCache.MatchStatus.ABSENT) {
+                return BindResult.of(BindResult.Status.EXPIRED_OR_MISSING);
+            }
+            BindResult result = insertBindingIfEligible(connection, playerName, qqId, platform, now);
+            if (result.isSuccess()) {
+                crossPlatformCodes.consume(playerName);
+            }
+            return result;
         }
         if (codeRow.expiresAt <= now) {
             deleteCode(connection, playerName);
@@ -418,10 +449,24 @@ public final class BindingRepository {
             return BindResult.of(BindResult.Status.INVALID_CODE);
         }
 
-        Optional<BindingRecord> existingPlayer = findByPlayerName(connection, playerName, false, BotIdentity.platform(qqId));
+        BindResult result = insertBindingIfEligible(connection, playerName, qqId, platform, now);
+        if (result.isSuccess()) {
+            deleteCode(connection, playerName);
+            if (allowCrossPlatformGrace) {
+                crossPlatformCodes.record(playerName, codeRow.salt, codeRow.hash, platform, codeRow.expiresAt, now);
+            }
+        }
+        return result;
+    }
+
+    private BindResult insertBindingIfEligible(Connection connection,
+                                             String playerName,
+                                             String qqId,
+                                             String platform,
+                                             long now) throws SQLException {
+        Optional<BindingRecord> existingPlayer = findByPlayerName(connection, playerName, false, platform);
         if (existingPlayer.isPresent()) {
             if (qqId.equals(existingPlayer.get().getQqId())) {
-                deleteCode(connection, playerName);
                 return BindResult.success(BindResult.Status.ALREADY_BOUND_SAME, existingPlayer.get());
             }
             return BindResult.of(BindResult.Status.PLAYER_ALREADY_BOUND);
@@ -440,16 +485,13 @@ public final class BindingRepository {
             statement.setString(3, qqId);
             statement.setLong(4, now);
             statement.setLong(5, now);
-            statement.setString(6, BotIdentity.platform(qqId));
+            statement.setString(6, platform);
             statement.executeUpdate();
         } catch (SQLException conflict) {
-            Optional<BindingRecord> bindingAfterConflict = findByPlayerName(connection, playerName, false, BotIdentity.platform(qqId));
+            Optional<BindingRecord> bindingAfterConflict = findByPlayerName(connection, playerName, false, platform);
             if (bindingAfterConflict.isPresent()) {
                 if (qqId.equals(bindingAfterConflict.get().getQqId())) {
-                    deleteCode(connection, playerName);
-                    return BindResult.success(
-                            BindResult.Status.ALREADY_BOUND_SAME,
-                            bindingAfterConflict.get());
+                    return BindResult.success(BindResult.Status.ALREADY_BOUND_SAME, bindingAfterConflict.get());
                 }
                 return BindResult.of(BindResult.Status.PLAYER_ALREADY_BOUND);
             }
@@ -459,7 +501,6 @@ public final class BindingRepository {
             throw conflict;
         }
 
-        deleteCode(connection, playerName);
         return BindResult.success(
                 BindResult.Status.SUCCESS,
                 new BindingRecord(playerName, null, qqId, now, now));

@@ -117,8 +117,8 @@ public final class ShitBotRuntime implements AutoCloseable {
                 settings, platform, bindingService, imageService, inventoryService,
                 profileService, profileImageService, botClient);
         this.easyConsoleService = new EasyConsoleService(
-                consoleSettings, settings.getImage(), settings.getTranslations(), platform, repository,
-                customImageService, botClient);
+                consoleSettings, settings.getBot(), settings.getImage(), settings.getTranslations(), platform,
+                repository, customImageService, botClient);
         this.noticeHandler = new OneBotNoticeHandler(
                 settings, platform, bindingService, oneBotClient);
         this.forwardingService = new MessageForwardingService(settings, platform, botClient);
