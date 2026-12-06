@@ -1,7 +1,9 @@
 package haaa.shitbot.core.service;
 
+import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.bot.BotClient;
+import haaa.shitbot.core.bot.BotCoordination;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 
@@ -16,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Sends one configured startup notice after OneBot becomes available. */
 public final class ServerStartupNotificationService {
     private final Settings.ServerStartupNotice noticeSettings;
+    private final BotSettings botSettings;
     private final PlatformBridge platform;
     private final BotClient client;
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -40,6 +43,7 @@ public final class ServerStartupNotificationService {
     public ServerStartupNotificationService(Settings settings, PlatformBridge platform,
                                             BotClient client, State state) {
         this.noticeSettings = settings.getOneBot().getServerStartupNotice();
+        this.botSettings = settings.getBot();
         this.platform = platform;
         this.client = client;
         this.state = state;
@@ -52,7 +56,7 @@ public final class ServerStartupNotificationService {
         state.activeService.set(this);
         state.pendingServerName = cleanServerName(serverName);
         state.deliveredGroups.clear();
-        List<String> groups = targetGroups();
+        List<String> groups = client.getProactiveTargetGroupIds();
         if (groups.isEmpty()) {
             platform.warn("Server startup notice is enabled, but no active bot has a proactive target group "
                     + "(onebot.allowed-group-ids, or qq-official.allowed-group-openids with "
@@ -141,7 +145,8 @@ public final class ServerStartupNotificationService {
 
     private List<String> targetGroups() {
         // Passive-only platforms cannot deliver a notice that was not triggered by a group message.
-        return client.getProactiveTargetGroupIds();
+        return BotCoordination.filterProactiveTargets(
+                botSettings, client, client.getProactiveTargetGroupIds(), BotSettings.Capability.SERVER_STARTUP);
     }
 
     private String cleanServerName(String serverName) {

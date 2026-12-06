@@ -195,21 +195,21 @@ public final class BotSettings {
     }
 
     public boolean allowsPlatform(Capability capability, String platform, Predicate<String> availablePredicate) {
-        if (!isPlatformEnabled(platform)) {
-            return false;
-        }
         if (mode != Mode.BOTH) {
             return true;
+        }
+        if (!isPlatformEnabled(platform)) {
+            return false;
         }
         return matchesMode(coordination.get(capability), platform, availablePredicate);
     }
 
     public boolean allowsBind(String platform, Predicate<String> availablePredicate) {
-        if (!isPlatformEnabled(platform)) {
-            return false;
-        }
         if (mode != Mode.BOTH) {
             return true;
+        }
+        if (!isPlatformEnabled(platform)) {
+            return false;
         }
         switch (bindCoordination) {
             case SILENT_SECONDARY:

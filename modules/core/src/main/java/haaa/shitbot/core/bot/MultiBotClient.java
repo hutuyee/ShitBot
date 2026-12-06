@@ -21,6 +21,25 @@ public final class MultiBotClient implements BotClient {
         this.clients = Collections.unmodifiableMap(new LinkedHashMap<String, BotClient>(clients));
     }
 
+    public BotClient getClient(String platform) {
+        return clients.get(platform);
+    }
+
+    public boolean isPlatformConnected(String platform) {
+        BotClient client = clients.get(platform);
+        return client != null && client.isConnected();
+    }
+
+    public boolean hasTargetGroups(String platform) {
+        BotClient client = clients.get(platform);
+        return client != null && client.isConnected() && !client.getTargetGroupIds().isEmpty();
+    }
+
+    public boolean hasProactiveTargetGroups(String platform) {
+        BotClient client = clients.get(platform);
+        return client != null && client.isConnected() && !client.getProactiveTargetGroupIds().isEmpty();
+    }
+
     @Override public void start() { for (BotClient client : clients.values()) client.start(); }
     @Override public void close() { for (BotClient client : clients.values()) client.close(); }
     @Override public boolean isConnected() {

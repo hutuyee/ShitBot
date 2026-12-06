@@ -637,7 +637,13 @@ public final class OneBotClient implements haaa.shitbot.core.bot.BotClient {
             if ("all".equalsIgnoreCase(qq)) {
                 name = translations.get("media.all-members");
             }
-            appendToken(parts, "@" + (name.isEmpty() ? qq : name), null, null);
+            String display = name.isEmpty() ? qq : name;
+            String mention = display.isEmpty() ? "" : "@" + display;
+            if (!mention.isEmpty()) {
+                // Keep mentions of other users/bots in commandText so OneBot ignores commands directed at @official-bot.
+                commandText.append(mention);
+                appendToken(parts, mention, null, null);
+            }
             return;
         }
         if ("image".equals(type)) {

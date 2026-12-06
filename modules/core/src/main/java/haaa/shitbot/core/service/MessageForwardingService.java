@@ -5,6 +5,8 @@ import haaa.shitbot.core.chat.ChatPart;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.onebot.GroupMessage;
 import haaa.shitbot.core.bot.BotClient;
+import haaa.shitbot.core.bot.BotCoordination;
+import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
 import haaa.shitbot.core.util.TextUtil;
@@ -31,6 +33,10 @@ public final class MessageForwardingService {
 
     public void handleGroupMessage(GroupMessage message) {
         if (!oneBotClient.isForwardingTarget(message)) {
+            return;
+        }
+        if (!BotCoordination.allows(settings.getBot(), oneBotClient,
+                BotSettings.Capability.GROUP_TO_GAME, message.getPlatform())) {
             return;
         }
 
@@ -79,6 +85,11 @@ public final class MessageForwardingService {
                         + "(onebot.allowed-group-ids, or qq-official.allowed-group-openids with "
                         + "qq-official.allow-proactive-messages=true); no target QQ group is available.");
             }
+            return;
+        }
+        groupIds = BotCoordination.filterProactiveTargets(
+                settings.getBot(), oneBotClient, groupIds, BotSettings.Capability.GAME_TO_GROUP);
+        if (groupIds.isEmpty()) {
             return;
         }
 

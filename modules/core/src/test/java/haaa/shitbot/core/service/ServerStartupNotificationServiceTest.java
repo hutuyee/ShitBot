@@ -27,10 +27,13 @@ import java.util.function.Consumer;
 import static org.junit.Assert.*;
 
 public class ServerStartupNotificationServiceTest {
-    private Settings settings() {
+    private Settings settings(String... extraPairs) {
         MapConfigSource source = new MapConfigSource()
                 .put("onebot.notices.server-startup.enabled", true)
                 .put("notices.server-startup", "Server %server% ready on %platform%.");
+        for (int i = 0; i + 1 < extraPairs.length; i += 2) {
+            source.put(extraPairs[i], extraPairs[i + 1]);
+        }
         Translations translations = new Translations("en_US", source, source);
         ImageTemplate template = new ImageTemplate("default", source, source);
         return SettingsFactory.create(source, translations, template, template);
@@ -79,9 +82,58 @@ public class ServerStartupNotificationServiceTest {
         assertTrue(infos.isEmpty());
     }
 
+    @Test
+    public void priorityRoutesStartupNoticeOnceWithFailoverAndRespectsBothMode() {
+        List<String> infos = new ArrayList<String>();
+        List<String> warnings = new ArrayList<String>();
+        RecordingPlatform platform = new RecordingPlatform(infos, warnings);
+        RecordingClient onebot = new RecordingClient("123456", true);
+        RecordingClient official = new RecordingClient("official-group", true);
+        Map<String, BotClient> clients = new LinkedHashMap<String, BotClient>();
+        clients.put(BotIdentity.ONEBOT, onebot);
+        clients.put(BotIdentity.QQ_OFFICIAL, official);
+        MultiBotClient multi = new MultiBotClient(clients);
+
+        Settings prioritySettings = settings(
+                "bot.platform", "both",
+                "qq-official.app-id", "123",
+                "qq-official.client-secret", "secret");
+        ServerStartupNotificationService service =
+                new ServerStartupNotificationService(prioritySettings, platform, multi);
+
+        service.request("survival");
+        assertEquals(1, onebot.sent.size());
+        assertTrue(official.sent.isEmpty());
+
+        // Failover when primary is disconnected at connect time.
+        onebot.connected = false;
+        onebot.sent.clear();
+        ServerStartupNotificationService failoverService =
+                new ServerStartupNotificationService(prioritySettings, platform, multi);
+        failoverService.request("lobby");
+        assertTrue(onebot.sent.isEmpty());
+        assertEquals(Collections.singletonList("official-group:Server lobby ready on test."), official.sent);
+
+        // Explicit 'both' mode notifies both platforms.
+        onebot.connected = true;
+        onebot.sent.clear();
+        official.sent.clear();
+        Settings bothSettings = settings(
+                "bot.platform", "both",
+                "bot.coordination.server-startup", "both",
+                "qq-official.app-id", "123",
+                "qq-official.client-secret", "secret");
+        ServerStartupNotificationService bothService =
+                new ServerStartupNotificationService(bothSettings, platform, multi);
+        bothService.request("hub");
+        assertEquals(1, onebot.sent.size());
+        assertEquals(1, official.sent.size());
+    }
+
     private static final class RecordingClient implements BotClient {
         private final String group;
         private final boolean proactive;
+        private boolean connected = true;
         private final List<String> sent = new ArrayList<String>();
 
         RecordingClient(String group, boolean proactive) {
@@ -91,7 +143,7 @@ public class ServerStartupNotificationServiceTest {
 
         @Override public void start() { }
         @Override public void close() { }
-        @Override public boolean isConnected() { return true; }
+        @Override public boolean isConnected() { return connected; }
         @Override public List<String> getTargetGroupIds() { return Collections.singletonList(group); }
         @Override public List<String> getProactiveTargetGroupIds() {
             return proactive ? getTargetGroupIds() : Collections.<String>emptyList();

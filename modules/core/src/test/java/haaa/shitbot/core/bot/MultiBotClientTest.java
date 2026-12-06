@@ -2,7 +2,9 @@ package haaa.shitbot.core.bot;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.onebot.GroupMessage;
+import haaa.shitbot.core.support.MapConfigSource;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -59,15 +61,41 @@ public class MultiBotClientTest {
         assertEquals(Arrays.asList("onebot:123456"), client.getProactiveTargetGroupIds());
     }
 
+    @Test public void coordinationHelpersTrackConnectedStateAndTargetFiltering() {
+        FakeClient onebot = new FakeClient("123456");
+        FakeClient official = new FakeClient("group");
+        Map<String, BotClient> clients = new LinkedHashMap<String, BotClient>();
+        clients.put(BotIdentity.ONEBOT, onebot);
+        clients.put(BotIdentity.QQ_OFFICIAL, official);
+        MultiBotClient multi = new MultiBotClient(clients);
+        BotSettings settings = BotSettings.from(new MapConfigSource()
+                .put("bot.platform", "both")
+                .put("qq-official.app-id", "123")
+                .put("qq-official.client-secret", "secret"));
+
+        assertTrue(multi.hasProactiveTargetGroups(BotIdentity.ONEBOT));
+        assertTrue(multi.hasProactiveTargetGroups(BotIdentity.QQ_OFFICIAL));
+        assertEquals(Arrays.asList("onebot:123456"),
+                BotCoordination.filterProactiveTargets(settings, multi, multi.getProactiveTargetGroupIds(),
+                        BotSettings.Capability.GAME_TO_GROUP));
+
+        onebot.connected = false;
+        assertFalse(multi.isPlatformConnected(BotIdentity.ONEBOT));
+        assertEquals(Arrays.asList("qq-official:group"),
+                BotCoordination.filterProactiveTargets(settings, multi, multi.getProactiveTargetGroupIds(),
+                        BotSettings.Capability.GAME_TO_GROUP));
+    }
+
     private static final class FakeClient implements BotClient {
         private final String group;
+        private boolean connected = true;
         private boolean proactive = true;
         private String lastTarget;
         private GroupMessage lastReply;
         FakeClient(String group) { this.group = group; }
         @Override public void start() { }
         @Override public void close() { }
-        @Override public boolean isConnected() { return true; }
+        @Override public boolean isConnected() { return connected; }
         @Override public List<String> getTargetGroupIds() { return Arrays.asList(group); }
         @Override public List<String> getProactiveTargetGroupIds() {
             return proactive ? getTargetGroupIds() : java.util.Collections.<String>emptyList();
