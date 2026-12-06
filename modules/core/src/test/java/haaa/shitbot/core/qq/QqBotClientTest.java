@@ -244,6 +244,61 @@ public class QqBotClientTest {
         }
     }
 
+    @Test public void logsOfficialLifecycleEventsWithoutGrantingAccessOrEmittingOneBotNotices() throws Exception {
+        QqOfficialSettings settings = settings(false);
+        List<String> infos = new CopyOnWriteArrayList<String>();
+        List<Socket> sockets = new CopyOnWriteArrayList<Socket>();
+        CompletableFuture<Void> ready = new CompletableFuture<Void>();
+        AtomicInteger messages = new AtomicInteger();
+        AtomicInteger notices = new AtomicInteger();
+        PlatformBridge recordingPlatform = new PlatformBridge() {
+            @Override public Path getDataDirectory() { return temporary.getRoot().toPath(); }
+            @Override public String getPlatformName() { return "test"; }
+            @Override public CompletableFuture<Map<String, List<String>>> captureOnlinePlayers() {
+                return CompletableFuture.completedFuture(Collections.<String, List<String>>emptyMap());
+            }
+            @Override public void executeOnPlatformThread(Runnable task) { task.run(); }
+            @Override public void broadcastMessage(String message) { }
+            @Override public void disconnectPlayers(List<String> names, String reason) { }
+            @Override public void info(String message) { infos.add(message); }
+            @Override public void warn(String message) { }
+            @Override public void error(String message, Throwable failure) { }
+        };
+        try (QqBotClient client = new QqBotClient(settings, recordingPlatform,
+                api(settings, new CopyOnWriteArrayList<JsonObject>()), factory(sockets))) {
+            client.setConnectedListener(() -> ready.complete(null));
+            client.setGroupMessageConsumer(msg -> messages.incrementAndGet());
+            client.setGroupNoticeConsumer(notice -> notices.incrementAndGet());
+            client.start();
+            ready.get(5, TimeUnit.SECONDS);
+
+            sockets.get(0).emit("{\"op\":0,\"s\":2,\"t\":\"GROUP_ADD_ROBOT\",\"d\":{\"group_openid\":\"GROUP_X\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":3,\"t\":\"GROUP_MSG_REJECT\",\"d\":{\"group_openid\":\"GROUP_X\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":4,\"t\":\"GROUP_MSG_RECEIVE\",\"d\":{\"group_openid\":\"GROUP_X\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":5,\"t\":\"GROUP_DEL_ROBOT\",\"d\":{\"group_openid\":\"GROUP_X\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":6,\"t\":\"GROUP_ADD_ROBOT\",\"d\":{\"group_openid\":\"bad\\nid\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":7,\"t\":\"FRIEND_ADD\",\"d\":{\"openid\":\"USER_1\"}}");
+            sockets.get(0).emit("{\"op\":0,\"s\":8,\"t\":\"GROUP_AT_MESSAGE_CREATE\",\"d\":{"
+                    + "\"id\":\"msg-after\",\"content\":\"allowshitbot\",\"group_openid\":\"GROUP_X\","
+                    + "\"author\":{\"id\":\"owner\",\"member_role\":\"owner\"}}}");
+
+            long deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(5);
+            while (messages.get() < 1 && System.currentTimeMillis() < deadline) Thread.sleep(10L);
+
+            assertEquals(1, messages.get());
+            assertEquals(0, notices.get());
+            assertTrue(client.getTargetGroupIds().isEmpty());
+            String joined = String.join("\n", infos);
+            assertTrue(joined.contains("added to group (group_openid=GROUP_X)"));
+            assertTrue(joined.contains("proactive messages were disabled for group (group_openid=GROUP_X)"));
+            assertTrue(joined.contains("proactive messages were enabled for group (group_openid=GROUP_X)"));
+            assertTrue(joined.contains("removed from group (group_openid=GROUP_X)"));
+            assertTrue(joined.contains("group_openid=<unknown>"));
+            assertFalse(joined.contains("bad\nid"));
+            assertFalse(joined.contains("USER_1"));
+        }
+    }
+
     private WebSocketTransport.Factory factory(List<Socket> sockets) {
         return (uri, headers, timeout, lostTimeout, maxBytes, listener) -> {
             Socket socket = new Socket(listener);

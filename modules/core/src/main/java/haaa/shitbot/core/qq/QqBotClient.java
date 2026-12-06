@@ -289,40 +289,84 @@ public final class QqBotClient implements BotClient {
                 return;
             }
             if (!source.hello || sessionId == null) throw new IOException("Dispatch before authentication");
-            String group = JsonUtil.string(data, "group_openid", "");
-            GroupMessage message = QqMessageCodec.decode(type, data, selfId, settings, this::isGroupAllowed,
-                    reason -> debug.message("Event ignored (event=" + type + "): " + reason));
-            boolean groupMessageEvent = "GROUP_AT_MESSAGE_CREATE".equals(type) || "GROUP_MESSAGE_CREATE".equals(type);
-            boolean enrollmentText = haaa.shitbot.core.bot.AllowGroupCommand.isRequest(
-                    QqMessageCodec.commandText(data, selfId, settings.getAppId()));
-            if (message == null && groupMessageEvent && enrollmentText && !ignoredGroups.containsKey(group + ":enrollment")) {
-                ignoredGroups.put(group + ":enrollment", Boolean.TRUE);
-                trim(ignoredGroups, 256);
-                platform.warn("QQ official allowshitbot message rejected before plugin authorization (event=" + type
-                        + ", valid_group_openid=" + BotIdentity.isOpenId(group)
-                        + "); check author.id, message ID, sender bot flag and timestamp. No group access was granted.");
-            }
-            if (message == null && groupMessageEvent && !enrollmentText && BotIdentity.isOpenId(group) && !isGroupAllowed(group) && !ignoredGroups.containsKey(group)) {
-                ignoredGroups.put(group, Boolean.TRUE);
-                trim(ignoredGroups, 256);
-                platform.info("Ignored QQ official group message (group_openid=" + group + ", event=" + type
-                        + "); message is not an accepted allowshitbot request. Use @bot allowshitbot or @bot /allowshitbot.");
-            }
-            Consumer<GroupMessage> target = consumer;
-            if (message != null && target == null) debug.message("Event ignored: no group message handler is registered.");
-            if (message != null && target != null && register(message, data)) {
-                debug.message("Dispatching message (event=" + type + ", target=" + message.getGroupKey()
-                        + ", message-id=" + message.getMessageId() + ").");
-                try {
-                    target.accept(message);
-                } catch (RuntimeException failedHandler) {
-                    synchronized (contextLock) { seenMessages.remove(QqMessageCodec.deduplicationKey(message, data)); }
-                    throw failedHandler;
+            if (!handleLifecycleEvent(type, data)) {
+                String group = JsonUtil.string(data, "group_openid", "");
+                GroupMessage message = QqMessageCodec.decode(type, data, selfId, settings, this::isGroupAllowed,
+                        reason -> debug.message("Event ignored (event=" + type + "): " + reason));
+                boolean groupMessageEvent = "GROUP_AT_MESSAGE_CREATE".equals(type) || "GROUP_MESSAGE_CREATE".equals(type);
+                boolean enrollmentText = haaa.shitbot.core.bot.AllowGroupCommand.isRequest(
+                        QqMessageCodec.commandText(data, selfId, settings.getAppId()));
+                if (message == null && groupMessageEvent && enrollmentText && !ignoredGroups.containsKey(group + ":enrollment")) {
+                    ignoredGroups.put(group + ":enrollment", Boolean.TRUE);
+                    trim(ignoredGroups, 256);
+                    platform.warn("QQ official allowshitbot message rejected before plugin authorization (event=" + type
+                            + ", valid_group_openid=" + BotIdentity.isOpenId(group)
+                            + "); check author.id, message ID, sender bot flag and timestamp. No group access was granted.");
+                }
+                if (message == null && groupMessageEvent && !enrollmentText && BotIdentity.isOpenId(group) && !isGroupAllowed(group) && !ignoredGroups.containsKey(group)) {
+                    ignoredGroups.put(group, Boolean.TRUE);
+                    trim(ignoredGroups, 256);
+                    platform.info("Ignored QQ official group message (group_openid=" + group + ", event=" + type
+                            + "); message is not an accepted allowshitbot request. Use @bot allowshitbot or @bot /allowshitbot.");
+                }
+                Consumer<GroupMessage> target = consumer;
+                if (message != null && target == null) debug.message("Event ignored: no group message handler is registered.");
+                if (message != null && target != null && register(message, data)) {
+                    debug.message("Dispatching message (event=" + type + ", target=" + message.getGroupKey()
+                            + ", message-id=" + message.getMessageId() + ").");
+                    try {
+                        target.accept(message);
+                    } catch (RuntimeException failedHandler) {
+                        synchronized (contextLock) { seenMessages.remove(QqMessageCodec.deduplicationKey(message, data)); }
+                        throw failedHandler;
+                    }
                 }
             }
         }
         // Commit the resume cursor only after the event has been accepted by the handler.
         if (nextSequence >= 0) sequence = Math.max(sequence, nextSequence);
+    }
+
+    private boolean handleLifecycleEvent(String type, JsonElement data) {
+        if ("GROUP_ADD_ROBOT".equals(type)) {
+            String group = JsonUtil.string(data, "group_openid", "");
+            String safeGroup = BotIdentity.isOpenId(group) ? group : "<unknown>";
+            if (BotIdentity.isOpenId(group) && !isGroupAllowed(group)) {
+                platform.info("QQ official bot was added to group (group_openid=" + safeGroup
+                        + "); have the current group owner send @bot allowshitbot or @bot /allowshitbot to authorize this group.");
+            } else {
+                platform.info("QQ official bot was added to group (group_openid=" + safeGroup + ").");
+            }
+            return true;
+        }
+        if ("GROUP_DEL_ROBOT".equals(type)) {
+            String group = JsonUtil.string(data, "group_openid", "");
+            String safeGroup = BotIdentity.isOpenId(group) ? group : "<unknown>";
+            // Removing the bot is not an ordinary member leave; never unbind players or edit allowlists.
+            platform.info("QQ official bot was removed from group (group_openid=" + safeGroup
+                    + "); existing player bindings and allowlist entries were not modified.");
+            return true;
+        }
+        if ("GROUP_MSG_REJECT".equals(type)) {
+            String group = JsonUtil.string(data, "group_openid", "");
+            String safeGroup = BotIdentity.isOpenId(group) ? group : "<unknown>";
+            platform.info("QQ official proactive messages were disabled for group (group_openid=" + safeGroup
+                    + "); passive command replies remain unaffected.");
+            return true;
+        }
+        if ("GROUP_MSG_RECEIVE".equals(type)) {
+            String group = JsonUtil.string(data, "group_openid", "");
+            String safeGroup = BotIdentity.isOpenId(group) ? group : "<unknown>";
+            platform.info("QQ official proactive messages were enabled for group (group_openid=" + safeGroup + ").");
+            return true;
+        }
+        if ("FRIEND_ADD".equals(type) || "FRIEND_DEL".equals(type)
+                || "C2C_MSG_REJECT".equals(type) || "C2C_MSG_RECEIVE".equals(type)) {
+            debug.message("Received QQ official C2C lifecycle event (event=" + type
+                    + "); no binding or allowlist state was changed.");
+            return true;
+        }
+        return false;
     }
 
     private boolean register(GroupMessage message, JsonElement data) {
