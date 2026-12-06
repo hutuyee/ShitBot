@@ -200,6 +200,24 @@ public class QqBotClientTest {
         }
     }
 
+    @Test public void allowedGroupsAreProactiveTargetsOnlyWhenExplicitlyEnabled() {
+        MapConfigSource source = new MapConfigSource().put("qq-official.app-id", "123")
+                .put("qq-official.client-secret", "test-secret")
+                .put("qq-official.allowed-group-openids", Collections.singletonList("group"));
+        QqOfficialSettings passive = QqOfficialSettings.from(source, true);
+        try (QqBotClient client = new QqBotClient(passive, platform(),
+                api(passive, new CopyOnWriteArrayList<JsonObject>()), factory(new CopyOnWriteArrayList<Socket>()))) {
+            assertEquals(Collections.singletonList("group"), client.getTargetGroupIds());
+            assertTrue(client.getProactiveTargetGroupIds().isEmpty());
+        }
+        QqOfficialSettings proactive = QqOfficialSettings.from(
+                source.put("qq-official.allow-proactive-messages", true), true);
+        try (QqBotClient client = new QqBotClient(proactive, platform(),
+                api(proactive, new CopyOnWriteArrayList<JsonObject>()), factory(new CopyOnWriteArrayList<Socket>()))) {
+            assertEquals(Collections.singletonList("group"), client.getProactiveTargetGroupIds());
+        }
+    }
+
     private WebSocketTransport.Factory factory(List<Socket> sockets) {
         return (uri, headers, timeout, lostTimeout, maxBytes, listener) -> {
             Socket socket = new Socket(listener);

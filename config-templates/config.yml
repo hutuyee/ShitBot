@@ -50,7 +50,7 @@ onebot:
 
   notices:
     server-startup:
-      # 本服或代理启动且 OneBot 连接成功后，通知 allowed-group-ids 中的所有群（Spigot 仅 standalone 模式）。
+      # 本服或代理启动且机器人连接成功后，通知已启用主动通知的目标群（OneBot 为 allowed-group-ids；官方机器人需开启 allow-proactive-messages 且列入 allowed-group-openids）。Spigot 仅 standalone 模式。
       enabled: false
       # BungeeCord/Velocity 可填写子服名，持续 ping 到首次启动成功后通知；留空则通知代理启动。
       # Spigot 和 Nukkit-MOT 为本服启动通知，请保持为空。
@@ -107,7 +107,7 @@ qq-official:
 
 forwarding:
   # 游戏聊天转发到 QQ 群，输出格式为 [MC] 玩家名: 内容。
-  # 目标群使用 onebot.allowed-group-ids；该列表为空时无法确定发送目标。
+  # 目标群使用 onebot.allowed-group-ids，以及开启 qq-official.allow-proactive-messages 后的 qq-official.allowed-group-openids；均为空时无法确定发送目标。
   game-to-group:
     # 该方向的总开关。
     enabled: false
@@ -120,7 +120,7 @@ forwarding:
   # QQ 群消息转发到游戏，输出格式为 [QQ] 群名片或昵称: 内容。
   # 图片、动画表情、语音、视频、文件、分享等会转换成可识别的聊天标签；
   # Java 版可点击 OneBot 提供的网络地址；Nukkit-MOT 会把原始 URL 附在标签后。Unicode 表情原样保留。
-  # 仅处理 onebot.allowed-group-ids 中配置的群。
+  # 仅处理 onebot.allowed-group-ids 与 qq-official.allowed-group-openids 中显式配置的群。
   group-to-game:
     # 该方向的总开关。
     enabled: false

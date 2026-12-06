@@ -13,6 +13,12 @@ public interface BotClient extends AutoCloseable {
     void start();
     boolean isConnected();
     List<String> getTargetGroupIds();
+
+    /**
+     * Groups that may receive messages not triggered by a group message, such as game chat and startup notices.
+     * Platforms that only permit passive replies return fewer targets than {@link #getTargetGroupIds()}.
+     */
+    default List<String> getProactiveTargetGroupIds() { return getTargetGroupIds(); }
     void setGroupMessageConsumer(Consumer<GroupMessage> consumer);
     void setConnectedListener(Runnable listener);
     default void setGroupNoticeConsumer(Consumer<GroupNotice> consumer) { }

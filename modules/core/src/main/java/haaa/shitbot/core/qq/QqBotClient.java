@@ -105,6 +105,10 @@ public final class QqBotClient implements BotClient {
         haaa.shitbot.core.config.GroupAllowlist groups = groupAllowlist;
         return groups == null ? settings.getAllowedGroupOpenIds() : groups.targets(BotIdentity.QQ_OFFICIAL);
     }
+    /** Without proactive permission, allowed groups still receive passive replies but never unsolicited sends. */
+    @Override public List<String> getProactiveTargetGroupIds() {
+        return settings.isProactiveMessages() ? getTargetGroupIds() : Collections.<String>emptyList();
+    }
     private boolean isGroupAllowed(String group) {
         haaa.shitbot.core.config.GroupAllowlist groups = groupAllowlist;
         return groups == null ? settings.isGroupAllowed(group) : groups.isAllowed(BotIdentity.QQ_OFFICIAL, group);

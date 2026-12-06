@@ -54,8 +54,9 @@ public final class ServerStartupNotificationService {
         state.deliveredGroups.clear();
         List<String> groups = targetGroups();
         if (groups.isEmpty()) {
-            platform.warn("Server startup notice is enabled, but the active bot target-group lists are empty; "
-                    + "there is no explicit group to notify.");
+            platform.warn("Server startup notice is enabled, but no active bot has a proactive target group "
+                    + "(onebot.allowed-group-ids, or qq-official.allowed-group-openids with "
+                    + "qq-official.allow-proactive-messages=true); there is no explicit group to notify.");
             return;
         }
         flushIfConnected();
@@ -139,7 +140,8 @@ public final class ServerStartupNotificationService {
     }
 
     private List<String> targetGroups() {
-        return client.getTargetGroupIds();
+        // Passive-only platforms cannot deliver a notice that was not triggered by a group message.
+        return client.getProactiveTargetGroupIds();
     }
 
     private String cleanServerName(String serverName) {

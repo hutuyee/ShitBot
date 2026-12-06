@@ -133,9 +133,9 @@ onebot:
       check-interval-seconds: 5
 ```
 
-- Spigot standalone and Nukkit-MOT: leave `target-server` empty to notify after this instance starts and connects to OneBot.
+- Spigot standalone and Nukkit-MOT: leave `target-server` empty to notify after this instance starts and connects to a bot adapter.
 - BungeeCord/Velocity: an empty value announces proxy startup. A backend name from the proxy configuration makes the proxy wait until that backend first becomes reachable.
-- Notices go to all `allowed-group-ids`.
+- Notices go to all `onebot.allowed-group-ids`, plus `qq-official.allowed-group-openids` when `qq-official.allow-proactive-messages` is enabled.
 
 See [Server startup notices](startup-notices.md) for examples, status ping semantics, and pending notices across reloads.
 
@@ -188,7 +188,7 @@ forwarding:
 - `require-prefix: true` forwards only messages with the configured prefix.
 - `require-prefix: false` forwards all nonempty messages.
 - The trailing space in `prefix` is part of the prefix. An empty prefix matches all nonempty messages.
-- Game messages go to every group in `onebot.allowed-group-ids`.
+- Game messages go to every group in `onebot.allowed-group-ids`, plus `qq-official.allowed-group-openids` when `qq-official.allow-proactive-messages` is enabled.
 
 `media-mode` options:
 

@@ -47,8 +47,21 @@ public class MultiBotClientTest {
         assertFalse(official.isForwardingTarget(direct));
     }
 
+    @Test public void passiveOnlyTargetsAreExcludedFromProactiveSends() {
+        FakeClient onebot = new FakeClient("123456");
+        FakeClient official = new FakeClient("group");
+        official.proactive = false;
+        Map<String, BotClient> clients = new LinkedHashMap<String, BotClient>();
+        clients.put(BotIdentity.ONEBOT, onebot);
+        clients.put(BotIdentity.QQ_OFFICIAL, official);
+        MultiBotClient client = new MultiBotClient(clients);
+        assertEquals(Arrays.asList("onebot:123456", "qq-official:group"), client.getTargetGroupIds());
+        assertEquals(Arrays.asList("onebot:123456"), client.getProactiveTargetGroupIds());
+    }
+
     private static final class FakeClient implements BotClient {
         private final String group;
+        private boolean proactive = true;
         private String lastTarget;
         private GroupMessage lastReply;
         FakeClient(String group) { this.group = group; }
@@ -56,6 +69,9 @@ public class MultiBotClientTest {
         @Override public void close() { }
         @Override public boolean isConnected() { return true; }
         @Override public List<String> getTargetGroupIds() { return Arrays.asList(group); }
+        @Override public List<String> getProactiveTargetGroupIds() {
+            return proactive ? getTargetGroupIds() : java.util.Collections.<String>emptyList();
+        }
         @Override public void setGroupMessageConsumer(Consumer<GroupMessage> consumer) { }
         @Override public void setConnectedListener(Runnable listener) { }
         @Override public CompletableFuture<JsonElement> sendGroupText(String group, String text, String at) {

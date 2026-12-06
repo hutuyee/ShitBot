@@ -36,6 +36,14 @@ public final class MultiBotClient implements BotClient {
         return Collections.unmodifiableList(targets);
     }
 
+    @Override public List<String> getProactiveTargetGroupIds() {
+        List<String> targets = new ArrayList<String>();
+        for (Map.Entry<String, BotClient> entry : clients.entrySet()) {
+            for (String group : entry.getValue().getProactiveTargetGroupIds()) targets.add(entry.getKey() + ':' + group);
+        }
+        return Collections.unmodifiableList(targets);
+    }
+
     @Override public boolean isForwardingTarget(GroupMessage message) {
         BotClient client = clients.get(message.getPlatform());
         return client != null && client.isForwardingTarget(message);

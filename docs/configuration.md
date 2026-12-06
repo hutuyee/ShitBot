@@ -133,9 +133,9 @@ onebot:
       check-interval-seconds: 5
 ```
 
-- Spigot standalone 和 Nukkit-MOT：`target-server` 保持为空，在本实例启动并连接 OneBot 后通知。
+- Spigot standalone 和 Nukkit-MOT：`target-server` 保持为空，在本实例启动并连接机器人后通知。
 - BungeeCord/Velocity：留空时通知代理启动；填写代理配置中的子服名时，代理会持续检查该子服，首次可连接后通知。
-- 通知发送到全部 `allowed-group-ids`。
+- 通知发送到全部 `onebot.allowed-group-ids`，以及开启 `qq-official.allow-proactive-messages` 时的 `qq-official.allowed-group-openids`。
 
 具体配置示例、状态 ping 的含义和重载时的补发规则见[服务器启动提醒](startup-notices.md)。
 
@@ -189,7 +189,7 @@ forwarding:
 - `require-prefix: true` 时，只转发带指定前缀的消息。
 - `require-prefix: false` 时，转发所有非空消息。
 - `prefix` 末尾空格属于前缀的一部分；设为空字符串时会转发全部非空消息。
-- 游戏消息会发送到 `onebot.allowed-group-ids` 中的所有目标群。
+- 游戏消息会发送到 `onebot.allowed-group-ids`，以及开启 `qq-official.allow-proactive-messages` 时的 `qq-official.allowed-group-openids`。
 
 `media-mode` 可选：
 

@@ -72,10 +72,12 @@ public final class MessageForwardingService {
         if (content == null) {
             return;
         }
-        List<String> groupIds = oneBotClient.getTargetGroupIds();
+        List<String> groupIds = oneBotClient.getProactiveTargetGroupIds();
         if (groupIds.isEmpty()) {
             if (missingTargetGroupWarned.compareAndSet(false, true)) {
-                platform.warn("Game-to-group forwarding is enabled, but the active bot target-group lists are empty; no target QQ group is available.");
+                platform.warn("Game-to-group forwarding is enabled, but no active bot has a proactive target group "
+                        + "(onebot.allowed-group-ids, or qq-official.allowed-group-openids with "
+                        + "qq-official.allow-proactive-messages=true); no target QQ group is available.");
             }
             return;
         }
