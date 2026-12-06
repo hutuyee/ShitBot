@@ -19,7 +19,30 @@ update:
 # onebot：仅 QQ 号机器人；qq-official：仅 QQ 官方机器人；both：同时运行。
 # 默认只运行一个平台。切换平台不会把两种账号身份互相转换。
 bot:
+  # onebot（仅 OneBot v11）/ qq-official（仅 QQ 官方机器人）/ both（双平台同时运行）
   platform: "onebot"
+  # 双平台同时运行（bot.platform: "both"）时的平台优先级顺序，靠前的优先。
+  # 当高优先级平台断开或无可用目标群时，支持 priority 的功能会自动回退到下一个平台。
+  priority:
+    - "onebot"
+    - "qq-official"
+  # 双平台同时运行时的分工策略（单平台模式下自动忽略）：
+  coordination:
+    # 转发与启动通知默认 priority，避免同一消息被两个平台重复转发：
+    # 可选值：priority | onebot | qq-official | both
+    game-to-group: "priority"
+    group-to-game: "priority"
+    server-startup: "priority"
+    # 查询与控制台命令（服务器状态/背包/个人资料/tps/快捷命令/图片模板）：
+    # 默认 both；OneBot 会保留对其他机器人的 @ 提及，默认不开启全量接收时 @哪个机器人就由谁回答。
+    # 如在同群同时启用了 qq-official.receive-all-group-messages 且需限制单平台响应，可改为 priority。
+    commands: "both"
+    # 账号绑定协调策略：
+    # - silent-secondary（默认）：最高优先级在线平台绑定并发送结果消息；低优先级平台在收到同一验证码时静默绑定且不发回复
+    # - priority：仅最高优先级在线平台处理绑定请求
+    # - onebot / qq-official：仅指定平台处理绑定请求
+    # - both：两个平台分别绑定并各自发送回复（同一验证码可在 15 秒宽限期内同时绑定另一平台）
+    bind: "silent-secondary"
 
 onebot:
   enabled: true

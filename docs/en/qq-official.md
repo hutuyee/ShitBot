@@ -47,6 +47,33 @@ No `allow-all-groups: true` is needed. If `author.member_role=owner` is absent, 
 
 Official passive replies carry `msg_id` and `msg_seq`; QQ automatically mentions the sender. The reply body no longer prepends a literal `<@memberOpenID>`. `onebot.reply-at-sender` controls only OneBot replies.
 
+## Dual-platform priority and coordination
+
+When `bot.platform` is `both`, use `bot.priority` and `bot.coordination` to control which adapter handles each capability instead of sending duplicate messages:
+
+```yaml
+bot:
+  platform: "both"
+  priority:
+    - "onebot"
+    - "qq-official"
+  coordination:
+    game-to-group: "priority"
+    group-to-game: "priority"
+    server-startup: "priority"
+    commands: "both"
+    bind: "silent-secondary"
+```
+
+- `bot.priority`: ordered preference list (`onebot`, `qq-official`; default `[onebot, qq-official]`). Specifying one automatically appends the other as fallback.
+- `game-to-group`, `group-to-game`, and `server-startup`: accept `priority` (default — selects the highest-priority connected adapter that has eligible targets, failing over on disconnect), `onebot`, `qq-official`, or `both` (useful when bots operate in separate groups).
+- `commands`: governs built-in and EasyConsole commands (`online-image`, `inventory`, `profile`, `tps`, shortcuts, image templates), accepting `both` (default), `priority`, `onebot`, or `qq-official`. OneBot preserves leading `@mentions` of other users/bots so `@OfficialBot status` targets only the official bot; set `commands: "priority"` if you enable `qq-official.receive-all-group-messages` in a shared group and want a single responder.
+- `bind`: governs account binding coordination (`allowshitbot` group enrollment always remains per-platform):
+  - `silent-secondary` (default): the highest-priority connected adapter binds and sends the reply; lower-priority connected adapters silently bind their own platform identity using a short 15-second cross-platform verification grace without sending a duplicate reply, taking over replies automatically if the primary disconnects.
+  - `priority`: only the highest-priority connected adapter handles bind commands and replies.
+  - `onebot` / `qq-official`: pins bind commands to that adapter.
+  - `both`: both adapters bind and send their own replies (also sharing the verification code for 15 seconds across platforms).
+
 ## Login policy
 
 `binding.login-platform` is independent of adapter selection. Rejected logins identify the required platform; customized kick messages can place `%binding_platform%` explicitly:

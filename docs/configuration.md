@@ -15,7 +15,7 @@ ShitBot 首次启动会在插件数据目录生成：
 
 当前选用的自定义语言文件会从数据目录的 `lang/zh_CN.yml` 补齐，当前选用的图片主题会从 `templates/default.yml` 补齐；文件不存在时也会生成。补齐后的字段会成为该文件中可直接编辑的配置。高级图片模板的默认草稿恢复规则见[图片模板](image-templates.md#模板目录)。
 
-官方凭证、`bot.platform`（`onebot` / `qq-official` / `both`）、`binding.login-platform` 与玩家覆盖规则，见[官方机器人与双平台绑定](qq-official.md)。原有 `onebot.commands` 开关由两个适配器共用。
+官方凭证、`bot.platform`（`onebot` / `qq-official` / `both`）、`bot.priority` / `bot.coordination` 双平台优先级与分工、`binding.login-platform` 与玩家覆盖规则，见[官方机器人与双平台绑定](qq-official.md)。原有 `onebot.commands` 开关由两个适配器共用。
 
 ## 自动配置备份
 

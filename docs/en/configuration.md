@@ -15,7 +15,7 @@ Every startup and `/shitbot reload` completes `config.yml`, `commands.yml`, both
 
 The selected custom language is completed from the data directory's `lang/zh_CN.yml`, and selected custom image themes from `templates/default.yml`. Missing selected files are also created. Added fields become editable values in those files. See [Image templates](image-templates.md#template-directory) for recovery of the default advanced template draft.
 
-Official QQ credentials, adapter selection (`onebot` / `qq-official` / `both`) and `binding.login-platform` are documented in [official bots and dual-platform binding](qq-official.md). The existing `onebot.commands` switches are shared by both adapters.
+Official QQ credentials, adapter selection (`onebot` / `qq-official` / `both`), dual-platform `bot.priority` / `bot.coordination` rules, and `binding.login-platform` are documented in [official bots and dual-platform binding](qq-official.md). The existing `onebot.commands` switches are shared by both adapters.
 
 ## Automatic configuration backups
 
