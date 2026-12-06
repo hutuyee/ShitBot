@@ -57,7 +57,8 @@ public final class QqMessageCodec {
         if (!direct && !groupAllowed.test(group) && !enrollment) {
             return ignored(diagnostic, "group_openid is not allowed and message is not an allowshitbot request");
         }
-        String name = JsonUtil.string(author, "member_nickname", JsonUtil.string(author, "username", user));
+        String name = firstNonBlank(author, "member_nickname", "username");
+        if (name.isEmpty()) name = user;
         List<ChatPart> parts = new ArrayList<ChatPart>();
         if (!content.isEmpty()) parts.add(ChatPart.text(content));
         JsonElement attachments = JsonUtil.get(data, "attachments");
@@ -68,11 +69,15 @@ public final class QqMessageCodec {
                 String mime = JsonUtil.string(attachment, "content_type", "");
                 String label = mime.startsWith("image/") ? "[图片]" : mime.startsWith("video/") ? "[视频]"
                         : mime.startsWith("audio/") || "voice".equals(mime) ? "[语音]" : "[文件]";
+                if (!parts.isEmpty()) parts.add(ChatPart.text(" "));
                 parts.add(ChatPart.link(label, JsonUtil.string(attachment, "url", ""),
                         JsonUtil.string(attachment, "filename", label)));
             }
         }
-        if (JsonUtil.get(data, "ark_data") != null) parts.add(ChatPart.text("[卡片]"));
+        if (JsonUtil.get(data, "ark_data") != null) {
+            if (!parts.isEmpty()) parts.add(ChatPart.text(" "));
+            parts.add(ChatPart.text("[卡片]"));
+        }
         long createdAt = System.currentTimeMillis();
         try {
             String timestamp = JsonUtil.string(data, "timestamp", "");
@@ -83,6 +88,15 @@ public final class QqMessageCodec {
         return new GroupMessage(group, user, selfId,
                 BotIdentity.official(settings.getAppId(), direct ? null : group, user),
                 id, createdAt, direct, content, name, parts, role);
+    }
+
+    private static String firstNonBlank(JsonElement parent, String... keys) {
+        if (parent == null) return "";
+        for (String key : keys) {
+            String value = JsonUtil.string(parent, key, "").trim();
+            if (!value.isEmpty()) return value;
+        }
+        return "";
     }
 
     private static GroupMessage ignored(java.util.function.Consumer<String> diagnostic, String reason) {

@@ -55,8 +55,7 @@ public final class JdkWebSocketTransportFactory implements WebSocketTransport.Fa
         private final int pingIntervalSeconds;
         private final int maximumMessageBytes;
         private final WebSocketTransport.Listener listener;
-        private final ScheduledExecutorService heartbeats = Executors.newSingleThreadScheduledExecutor(
-                new NamedThreadFactory("shitbot-websocket-ping", true));
+        private final ScheduledExecutorService heartbeats;
         private final AtomicBoolean started = new AtomicBoolean();
         private final AtomicBoolean closing = new AtomicBoolean();
         private final AtomicBoolean terminated = new AtomicBoolean();
@@ -79,9 +78,12 @@ public final class JdkWebSocketTransportFactory implements WebSocketTransport.Fa
             this.uri = uri;
             this.headers = headers;
             this.connectTimeoutMillis = connectTimeoutMillis;
-            this.pingIntervalSeconds = Math.max(1, connectionLostTimeoutSeconds);
+            this.pingIntervalSeconds = Math.max(0, connectionLostTimeoutSeconds);
             this.maximumMessageBytes = maximumMessageBytes;
             this.listener = listener;
+            this.heartbeats = this.pingIntervalSeconds > 0
+                    ? Executors.newSingleThreadScheduledExecutor(new NamedThreadFactory("shitbot-websocket-ping", true))
+                    : null;
         }
 
         @Override
@@ -161,7 +163,9 @@ public final class JdkWebSocketTransportFactory implements WebSocketTransport.Fa
             if (terminated.get() || !closing.compareAndSet(false, true)) {
                 return;
             }
-            heartbeats.shutdownNow();
+            if (heartbeats != null) {
+                heartbeats.shutdownNow();
+            }
             WebSocket current = socket;
             if (current == null) {
                 abort(code, reason);
@@ -193,8 +197,10 @@ public final class JdkWebSocketTransportFactory implements WebSocketTransport.Fa
             }
             lastPongNanos.set(System.nanoTime());
             try {
-                heartbeats.scheduleAtFixedRate(this::ping, pingIntervalSeconds,
-                        pingIntervalSeconds, TimeUnit.SECONDS);
+                if (pingIntervalSeconds > 0 && heartbeats != null) {
+                    heartbeats.scheduleAtFixedRate(this::ping, pingIntervalSeconds,
+                            pingIntervalSeconds, TimeUnit.SECONDS);
+                }
                 listener.onOpen();
                 if (!terminated.get()) {
                     webSocket.request(1);
@@ -307,7 +313,9 @@ public final class JdkWebSocketTransportFactory implements WebSocketTransport.Fa
                 return;
             }
             closing.set(true);
-            heartbeats.shutdownNow();
+            if (heartbeats != null) {
+                heartbeats.shutdownNow();
+            }
             ready.completeExceptionally(error == null
                     ? new IOException("WebSocket closed: " + reason) : error);
             if (abortSocket) {

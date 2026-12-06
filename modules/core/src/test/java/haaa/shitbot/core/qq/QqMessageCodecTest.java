@@ -169,4 +169,20 @@ public class QqMessageCodecTest {
         data.addProperty("content", "online");
         assertNull(QqMessageCodec.decode("GROUP_MESSAGE_CREATE", data, "bot", settings(false)));
     }
+
+    @Test public void blankMemberNicknameFallsBackToUsernameAndSeparatesAttachments() throws IOException {
+        JsonObject data = group();
+        data.addProperty("content", "<@!bot> #mc ");
+        data.getAsJsonObject("author").addProperty("member_nickname", "  ");
+        data.getAsJsonObject("author").addProperty("username", "Alice");
+        data.add("attachments", JsonUtil.parse("[{\"content_type\":\"image/png\",\"url\":\"https://example.com/a.png\",\"filename\":\"a.png\"}]"));
+        GroupMessage message = QqMessageCodec.decode("GROUP_AT_MESSAGE_CREATE", data, "bot", settings(false));
+        assertNotNull(message);
+        assertEquals("Alice", message.getSenderName());
+        assertEquals("#mc [图片]", message.getForwardingText());
+
+        data.getAsJsonObject("author").addProperty("username", "");
+        GroupMessage fallbackId = QqMessageCodec.decode("GROUP_AT_MESSAGE_CREATE", data, "bot", settings(false));
+        assertEquals("author-id", fallbackId.getSenderName());
+    }
 }

@@ -218,6 +218,32 @@ public class QqBotClientTest {
         }
     }
 
+    @Test public void immediateHeartbeatRequestDoesNotTriggerFalseScheduledTimeout() throws Exception {
+        QqOfficialSettings settings = settings();
+        List<Socket> sockets = new CopyOnWriteArrayList<Socket>();
+        CompletableFuture<Void> ready = new CompletableFuture<Void>();
+        CompletableFuture<Void> twoHeartbeats = new CompletableFuture<Void>();
+        AtomicInteger heartbeats = new AtomicInteger();
+        WebSocketTransport.Factory fastHeartbeatFactory = (uri, headers, timeout, lostTimeout, maxBytes, listener) -> {
+            Socket socket = new Socket(listener, 1000L, () -> {
+                if (heartbeats.incrementAndGet() >= 2) twoHeartbeats.complete(null);
+            });
+            sockets.add(socket);
+            return socket;
+        };
+        try (QqBotClient client = new QqBotClient(settings, platform(),
+                api(settings, new CopyOnWriteArrayList<JsonObject>()), fastHeartbeatFactory)) {
+            client.setConnectedListener(() -> ready.complete(null));
+            client.start();
+            ready.get(5, TimeUnit.SECONDS);
+            sockets.get(0).emit("{\"op\":0,\"s\":5,\"t\":\"IGNORED_EVENT\",\"d\":{}}");
+            sockets.get(0).emit("{\"op\":1}");
+            twoHeartbeats.get(5, TimeUnit.SECONDS);
+            assertEquals(1, sockets.size());
+            assertTrue(client.isConnected());
+        }
+    }
+
     private WebSocketTransport.Factory factory(List<Socket> sockets) {
         return (uri, headers, timeout, lostTimeout, maxBytes, listener) -> {
             Socket socket = new Socket(listener);
@@ -227,9 +253,16 @@ public class QqBotClientTest {
     }
     private static final class Socket implements WebSocketTransport {
         final WebSocketTransport.Listener listener;
+        final long heartbeatIntervalMs;
+        final Runnable onHeartbeat;
         volatile boolean open;
         volatile JsonObject auth;
-        Socket(WebSocketTransport.Listener listener) { this.listener = listener; }
+        Socket(WebSocketTransport.Listener listener) { this(listener, 45000L, null); }
+        Socket(WebSocketTransport.Listener listener, long heartbeatIntervalMs, Runnable onHeartbeat) {
+            this.listener = listener;
+            this.heartbeatIntervalMs = heartbeatIntervalMs;
+            this.onHeartbeat = onHeartbeat;
+        }
         void emit(String json) { listener.onText(json); }
         void message(int sequence, String id) {
             emit("{\"op\":0,\"s\":" + sequence + ",\"t\":\"GROUP_AT_MESSAGE_CREATE\",\"d\":{"
@@ -239,7 +272,7 @@ public class QqBotClientTest {
         @Override public boolean connectBlocking(long timeout, TimeUnit unit) {
             open = true;
             listener.onOpen();
-            emit("{\"op\":10,\"d\":{\"heartbeat_interval\":45000}}");
+            emit("{\"op\":10,\"d\":{\"heartbeat_interval\":" + heartbeatIntervalMs + "}}");
             return true;
         }
         @Override public boolean isOpen() { return open; }
@@ -248,7 +281,9 @@ public class QqBotClientTest {
             try {
                 JsonObject frame = JsonUtil.parse(json).getAsJsonObject();
                 int op = JsonUtil.integer(frame, "op", 0);
-                if (op == 2) {
+                if (op == 1 && onHeartbeat != null) {
+                    onHeartbeat.run();
+                } else if (op == 2) {
                     auth = frame;
                     emit("{\"op\":0,\"s\":1,\"t\":\"READY\",\"d\":{\"session_id\":\"session\",\"user\":{\"id\":\"bot\"}}}");
                 } else if (op == 6) {

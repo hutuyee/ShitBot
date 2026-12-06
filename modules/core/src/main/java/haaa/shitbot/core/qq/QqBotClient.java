@@ -243,12 +243,12 @@ public final class QqBotClient implements BotClient {
                 source.heartbeat = scheduler.scheduleAtFixedRate(() -> {
                     if (connection != source || closed.get()) return;
                     if (source.awaitingAck) reconnect(source, false, "heartbeat ACK timed out");
-                    else source.heartbeat();
+                    else source.scheduledHeartbeat();
                 }, interval, interval, TimeUnit.MILLISECONDS);
             } else if (op == 11) {
                 source.awaitingAck = false;
             } else if (op == 1) {
-                source.heartbeat();
+                source.sendHeartbeat();
             } else if (op == 7) {
                 reconnect(source, false, "server requested reconnect");
             } else if (op == 9) {
@@ -530,9 +530,13 @@ public final class QqBotClient implements BotClient {
             debug.failure("WebSocket transport error: ", error);
             execute(() -> reconnect(this, false, "gateway transport error"));
         }
-        void heartbeat() {
+        void scheduledHeartbeat() {
             if (connection != this || closed.get()) return;
             awaitingAck = true;
+            sendHeartbeat();
+        }
+        void sendHeartbeat() {
+            if (connection != this || closed.get()) return;
             send(1, sequence < 0 ? new JsonNull() : new com.google.gson.JsonPrimitive(sequence));
         }
         void send(int op, JsonElement data) {
