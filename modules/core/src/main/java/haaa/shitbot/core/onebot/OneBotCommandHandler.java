@@ -54,13 +54,28 @@ public final class OneBotCommandHandler {
         if (raw.isEmpty()) {
             return false;
         }
-
-        Match bindMatch = matchPrefix(raw, settings.getOneBot().getBindCommand().getAliases());
-        if (settings.getOneBot().getBindCommand().isEnabled() && bindMatch != null) {
-            if (!isCoolingDown(message, "bind")) {
-                handleBind(message, bindMatch.remaining);
-            }
+        if (dispatch(message, raw)) {
             return true;
+        }
+        // QQ official slash-command menus prepend '/' to command text even when aliases omit it.
+        if (raw.startsWith("/")) {
+            String withoutSlash = raw.substring(1).trim();
+            if (!withoutSlash.isEmpty() && !withoutSlash.startsWith("/")) {
+                return dispatch(message, withoutSlash);
+            }
+        }
+        return false;
+    }
+
+    private boolean dispatch(GroupMessage message, String raw) {
+        if (settings.getOneBot().getBindCommand().isEnabled()) {
+            Match bindMatch = matchPrefix(raw, settings.getOneBot().getBindCommand().getAliases());
+            if (bindMatch != null) {
+                if (!isCoolingDown(message, "bind")) {
+                    handleBind(message, bindMatch.remaining);
+                }
+                return true;
+            }
         }
 
         if (settings.getOneBot().getOnlineImageCommand().isEnabled()

@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,21 +57,43 @@ public final class EasyConsoleService {
             return false;
         }
         String raw = message.getRawMessage().trim();
-        TargetMatch tpsMatch = matchTarget(raw, settings.getTps().getAliases());
-        if (settings.getTps().isEnabled() && tpsMatch != null) {
-            if (!tpsMatch.isValid()) {
-                reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
-                        firstAlias(settings.getTps().getAliases()), "");
-                return true;
-            }
-            if (!isCoolingDown(message, "tps")) {
-                executeTps(message, tpsMatch.targetServer);
-            }
+        if (raw.isEmpty()) {
+            return false;
+        }
+        if (dispatch(message, raw)) {
             return true;
         }
+        // QQ official slash-command menus prepend '/' to command text even when aliases omit it.
+        if (raw.startsWith("/")) {
+            String withoutSlash = raw.substring(1).trim();
+            if (!withoutSlash.isEmpty() && !withoutSlash.startsWith("/")) {
+                return dispatch(message, withoutSlash);
+            }
+        }
+        return false;
+    }
+
+    private boolean dispatch(final GroupMessage message, String raw) {
+        if (settings.getTps().isEnabled()) {
+            TargetMatch tpsMatch = matchTarget(raw, settings.getTps().getAliases());
+            if (tpsMatch != null) {
+                if (!tpsMatch.isValid()) {
+                    reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
+                            firstAlias(settings.getTps().getAliases()), "");
+                    return true;
+                }
+                if (!isCoolingDown(message, "tps")) {
+                    executeTps(message, tpsMatch.targetServer);
+                }
+                return true;
+            }
+        }
         for (ConsoleSettings.Shortcut shortcut : settings.getShortcuts()) {
+            if (!shortcut.isEnabled()) {
+                continue;
+            }
             TargetMatch shortcutMatch = matchTarget(raw, shortcut.getAliases());
-            if (shortcut.isEnabled() && shortcutMatch != null) {
+            if (shortcutMatch != null) {
                 if (!shortcutMatch.isValid()) {
                     reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
                             firstAlias(shortcut.getAliases()), "");
@@ -85,8 +106,11 @@ public final class EasyConsoleService {
             }
         }
         for (ConsoleSettings.ImageTemplateCommand command : settings.getImageTemplateCommands()) {
+            if (!command.isEnabled()) {
+                continue;
+            }
             CommandMatch match = matchCommand(raw, command.getAliases());
-            if (command.isEnabled() && match != null) {
+            if (match != null) {
                 if (command.getPlayerSource() == ConsoleSettings.PlayerSource.ARGUMENT
                         && !TextUtil.isValidPlayerName(match.arguments)) {
                     reply(message, command.getUsageMessage(), "", platform.getPlatformName(),
@@ -389,23 +413,7 @@ public final class EasyConsoleService {
     }
 
     private TargetMatch matchTarget(String raw, List<String> aliases) {
-        if (raw == null || aliases == null) {
-            return null;
-        }
-        String normalized = raw.trim().toLowerCase(Locale.ROOT);
-        String matchedAlias = null;
-        for (String alias : aliases) {
-            if (alias == null || alias.trim().isEmpty()) {
-                continue;
-            }
-            String cleanAlias = alias.trim();
-            String normalizedAlias = cleanAlias.toLowerCase(Locale.ROOT);
-            if ((normalized.equals(normalizedAlias)
-                    || normalized.startsWith(normalizedAlias + " "))
-                    && (matchedAlias == null || cleanAlias.length() > matchedAlias.length())) {
-                matchedAlias = cleanAlias;
-            }
-        }
+        String matchedAlias = longestMatchingPrefix(raw, aliases);
         if (matchedAlias == null) {
             return null;
         }
@@ -413,8 +421,13 @@ public final class EasyConsoleService {
         if (remaining.isEmpty()) {
             return new TargetMatch("");
         }
-        if (remaining.length() > 64 || remaining.indexOf(' ') >= 0 || remaining.indexOf('\t') >= 0) {
+        if (remaining.length() > 64) {
             return TargetMatch.invalid();
+        }
+        for (int i = 0; i < remaining.length(); i++) {
+            if (Character.isWhitespace(remaining.charAt(i))) {
+                return TargetMatch.invalid();
+            }
         }
         return new TargetMatch(remaining);
     }
@@ -457,19 +470,31 @@ public final class EasyConsoleService {
     }
 
     private CommandMatch matchCommand(String raw, List<String> aliases) {
-        if (raw == null || aliases == null) return null;
-        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        String selected = longestMatchingPrefix(raw, aliases);
+        return selected == null ? null : new CommandMatch(raw.trim().substring(selected.length()).trim());
+    }
+
+    private String longestMatchingPrefix(String raw, List<String> aliases) {
+        if (raw == null || aliases == null) {
+            return null;
+        }
+        String cleanRaw = raw.trim();
         String selected = null;
         for (String alias : aliases) {
-            if (alias == null || alias.trim().isEmpty()) continue;
+            if (alias == null || alias.trim().isEmpty()) {
+                continue;
+            }
             String clean = alias.trim();
-            String lower = clean.toLowerCase(Locale.ROOT);
-            if ((normalized.equals(lower) || normalized.startsWith(lower + " "))
-                    && (selected == null || clean.length() > selected.length())) {
+            int len = clean.length();
+            boolean exact = cleanRaw.length() == len && cleanRaw.equalsIgnoreCase(clean);
+            boolean prefix = cleanRaw.length() > len
+                    && cleanRaw.regionMatches(true, 0, clean, 0, len)
+                    && Character.isWhitespace(cleanRaw.charAt(len));
+            if ((exact || prefix) && (selected == null || len > selected.length())) {
                 selected = clean;
             }
         }
-        return selected == null ? null : new CommandMatch(raw.trim().substring(selected.length()).trim());
+        return selected;
     }
 
     private String safeMessage(Throwable throwable) {

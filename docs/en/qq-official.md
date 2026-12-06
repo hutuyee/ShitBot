@@ -109,7 +109,7 @@ If an old binding used an OpenID value that differs from `author.id`, an adminis
 
 Applications, group contexts and C2C contexts are independent. Each player has at most one official owner, so character queries must use the official identity that performed binding. To change application or official conversation, explicitly remove the previous official association and bind again. Numeric QQ associations are preserved separately.
 
-Both adapters share `onebot.commands`, language aliases/replies, TPS/shortcut settings and image rendering. Ownership checks use only the sender's exact platform identity; another platform's ownership never supplies command or inventory privileges.
+Both adapters share `onebot.commands`, language aliases/replies, TPS/shortcut settings and image rendering. Commands invoked with a single leading `/` (such as `/server status`, `/bind`, `/inventory`, `/profile`, `/tps`) automatically match configured aliases for official QQ slash-command menus without needing duplicate `/` entries, while explicit `/` aliases and chat forwarding prefixes remain unaffected. Ownership checks use only the sender's exact platform identity; another platform's ownership never supplies command or inventory privileges.
 
 ## Messages, media and limits
 
