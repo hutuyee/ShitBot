@@ -172,7 +172,7 @@ ShitBot 不与 EasyBot 竞争
 - [bStats Bukkit](https://bstats.org/plugin/bukkit/ShitBot/33865)
 - [bStats BungeeCord](https://bstats.org/plugin/bungeecord/ShitBot/33866)
 - [bStats Velocity](https://bstats.org/plugin/velocity/ShitBot/33868)
-- ![bStats Bukkit](https://bstats.org/signatures/bukkit/ShitBot.svg)
+- ![bStats Velocity](https://bstats.org/signatures/velocity/ShitBot.svg)
 
 ## Spark
 
