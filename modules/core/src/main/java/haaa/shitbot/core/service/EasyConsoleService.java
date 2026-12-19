@@ -13,7 +13,7 @@ import haaa.shitbot.core.database.BindingRepository;
 import haaa.shitbot.core.image.CustomImageService;
 import haaa.shitbot.core.onebot.GroupMessage;
 import haaa.shitbot.core.bot.BotClient;
-import haaa.shitbot.core.bot.BotCoordination;
+import haaa.shitbot.core.bot.CommandBindingArbiter;
 import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.util.FutureUtil;
@@ -37,6 +37,7 @@ public final class EasyConsoleService {
     private final CustomImageService customImageService;
     private final BotClient client;
     private final ConcurrentHashMap<String, Long> cooldowns = new ConcurrentHashMap<String, Long>();
+    private final CommandBindingArbiter bindingArbiter = new CommandBindingArbiter();
 
     public EasyConsoleService(ConsoleSettings settings,
                               Settings.Image imageSettings,
@@ -92,16 +93,22 @@ public final class EasyConsoleService {
         if (settings.getTps().isEnabled()) {
             TargetMatch tpsMatch = matchTarget(raw, settings.getTps().getAliases());
             if (tpsMatch != null) {
-                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                CommandBindingArbiter.Route route = routeFor(message,
+                        requiresBinding(settings.getTps().getPermission(), true));
+                if (route == CommandBindingArbiter.Route.SKIP) {
                     return true;
                 }
                 if (!tpsMatch.isValid()) {
-                    reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
-                            firstAlias(settings.getTps().getAliases()), "");
+                    if (route.mayReplyDirectly()) {
+                        reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
+                                firstAlias(settings.getTps().getAliases()), "");
+                    }
                     return true;
                 }
                 if (!isCoolingDown(message, "tps")) {
-                    executeTps(message, tpsMatch.targetServer);
+                    final String target = tpsMatch.targetServer;
+                    whenArbitrated(message, route, "tps\u0000" + target, null,
+                            () -> executeTps(message, target));
                 }
                 return true;
             }
@@ -112,16 +119,23 @@ public final class EasyConsoleService {
             }
             TargetMatch shortcutMatch = matchTarget(raw, shortcut.getAliases());
             if (shortcutMatch != null) {
-                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                CommandBindingArbiter.Route route = routeFor(message,
+                        requiresBinding(shortcut.getPermission(), shortcut.isAllowUnbound()));
+                if (route == CommandBindingArbiter.Route.SKIP) {
                     return true;
                 }
                 if (!shortcutMatch.isValid()) {
-                    reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
-                            firstAlias(shortcut.getAliases()), "");
+                    if (route.mayReplyDirectly()) {
+                        reply(message, settings.getInvalidTargetMessage(), "", platform.getPlatformName(),
+                                firstAlias(shortcut.getAliases()), "");
+                    }
                     return true;
                 }
                 if (!isCoolingDown(message, "shortcut:" + shortcut.getName())) {
-                    executeShortcut(message, shortcut, shortcutMatch.targetServer);
+                    final ConsoleSettings.Shortcut selected = shortcut;
+                    final String target = shortcutMatch.targetServer;
+                    whenArbitrated(message, route, "shortcut:" + shortcut.getName() + '\u0000' + target, null,
+                            () -> executeShortcut(message, selected, target));
                 }
                 return true;
             }
@@ -132,21 +146,72 @@ public final class EasyConsoleService {
             }
             CommandMatch match = matchCommand(raw, command.getAliases());
             if (match != null) {
-                if (!BotCoordination.allows(botSettings, client, BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                CommandBindingArbiter.Route route = routeFor(message,
+                        command.getPlayerSource() != ConsoleSettings.PlayerSource.NONE);
+                if (route == CommandBindingArbiter.Route.SKIP) {
                     return true;
                 }
                 if (command.getPlayerSource() == ConsoleSettings.PlayerSource.ARGUMENT
                         && !TextUtil.isValidPlayerName(match.arguments)) {
-                    reply(message, command.getUsageMessage(), "", platform.getPlatformName(),
-                            firstAlias(command.getAliases()), command.getTargetServer());
+                    if (route.mayReplyDirectly()) {
+                        reply(message, command.getUsageMessage(), "", platform.getPlatformName(),
+                                firstAlias(command.getAliases()), command.getTargetServer());
+                    }
                 } else if (!isCoolingDown(message, "image-template:" + command.getName(),
                         command.getCooldownSeconds())) {
-                    executeImageTemplate(message, command, match.arguments);
+                    final ConsoleSettings.ImageTemplateCommand selected = command;
+                    final String arguments = match.arguments;
+                    String requiredPlayer = command.getPlayerSource() == ConsoleSettings.PlayerSource.ARGUMENT
+                            ? arguments : null;
+                    whenArbitrated(message, route,
+                            "image-template:" + command.getName() + '\u0000' + (arguments == null ? "" : arguments),
+                            requiredPlayer, () -> executeImageTemplate(message, selected, arguments));
                 }
                 return true;
             }
         }
         return false;
+    }
+
+    private CommandBindingArbiter.Route routeFor(GroupMessage message, boolean bindingDependent) {
+        CommandBindingArbiter.Route route = CommandBindingArbiter.route(botSettings, client, message);
+        return bindingDependent ? route : CommandBindingArbiter.routeWithoutBinding(route);
+    }
+
+    private static boolean requiresBinding(String permission, boolean allowUnbound) {
+        return !allowUnbound || (permission != null && !permission.trim().isEmpty());
+    }
+
+    /**
+     * Runs a binding-dependent command once cross-platform arbitration decides this platform should answer
+     * (see {@link CommandBindingArbiter}); classic routes run immediately.
+     */
+    private void whenArbitrated(final GroupMessage message,
+                                CommandBindingArbiter.Route route,
+                                String key,
+                                final String requiredPlayer,
+                                final Runnable action) {
+        if (route == CommandBindingArbiter.Route.NORMAL) {
+            action.run();
+            return;
+        }
+        bindingArbiter.decideAfterLookup(route, message.getPlatform(), key,
+                () -> repository.findAllByQqId(message.getBindingId()),
+                bindings -> {
+                    if (requiredPlayer == null) return true;
+                    for (BindingRecord binding : bindings) {
+                        if (binding != null && requiredPlayer.equals(binding.getPlayerName())) return true;
+                    }
+                    return false;
+                })
+                .thenAccept(shouldRun -> {
+                    if (shouldRun.booleanValue()) {
+                        action.run();
+                    }
+                }).exceptionally(throwable -> {
+                    platform.error("Failed to coordinate cross-platform command reply", FutureUtil.unwrap(throwable));
+                    return null;
+                });
     }
 
     private void executeImageTemplate(final GroupMessage message,

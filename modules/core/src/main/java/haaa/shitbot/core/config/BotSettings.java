@@ -171,6 +171,9 @@ public final class BotSettings {
         if (official == null) throw new IllegalStateException("Official bot configuration was not loaded");
         return official;
     }
+    public boolean receivesAllOfficialGroupMessages() {
+        return official != null && usesOfficial() && official.isReceiveAllGroupMessages();
+    }
     public boolean usesOneBot() { return mode != Mode.QQ_OFFICIAL; }
     public boolean usesOfficial() { return mode != Mode.ONEBOT; }
 

@@ -3,9 +3,11 @@ package haaa.shitbot.core.onebot;
 import com.google.gson.JsonElement;
 import haaa.shitbot.core.bot.BotClient;
 import haaa.shitbot.core.bot.BotCoordination;
+import haaa.shitbot.core.bot.CommandBindingArbiter;
 import haaa.shitbot.core.config.BotSettings;
 import haaa.shitbot.core.config.Settings;
 import haaa.shitbot.core.database.BindResult;
+import haaa.shitbot.core.database.BindingRecord;
 import haaa.shitbot.core.platform.PlatformBridge;
 import haaa.shitbot.core.service.BindingService;
 import haaa.shitbot.core.service.InventoryQueryResult;
@@ -32,6 +34,7 @@ public final class OneBotCommandHandler {
     private final PlayerProfileImageService profileImageService;
     private final BotClient client;
     private final ConcurrentHashMap<String, Long> cooldowns = new ConcurrentHashMap<String, Long>();
+    private final CommandBindingArbiter bindingArbiter = new CommandBindingArbiter();
 
     public OneBotCommandHandler(Settings settings,
                                 PlatformBridge platform,
@@ -98,15 +101,19 @@ public final class OneBotCommandHandler {
         if (settings.getOneBot().getInventoryCommand().isEnabled()) {
             Match inventoryMatch = matchPrefix(raw, settings.getOneBot().getInventoryCommand().getAliases());
             if (inventoryMatch != null) {
-                if (!BotCoordination.allows(settings.getBot(), client,
-                        BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                CommandBindingArbiter.Route route = CommandBindingArbiter.route(settings.getBot(), client, message);
+                if (route == CommandBindingArbiter.Route.SKIP) {
                     return true;
                 }
                 String requestedPlayer = inventoryMatch.remaining.trim();
                 if (!requestedPlayer.isEmpty() && !TextUtil.isValidPlayerName(requestedPlayer)) {
-                    reply(message, settings.getOneBot().getInventoryCommand().getUsage(), null, null);
+                    if (route.mayReplyDirectly()) {
+                        reply(message, settings.getOneBot().getInventoryCommand().getUsage(), null, null);
+                    }
                 } else if (!isCoolingDown(message, "inventory")) {
-                    handleInventory(message, requestedPlayer.isEmpty() ? null : requestedPlayer);
+                    final String player = requestedPlayer.isEmpty() ? null : requestedPlayer;
+                    whenArbitrated(message, route, "inventory", player,
+                            () -> handleInventory(message, player));
                 }
                 return true;
             }
@@ -115,20 +122,63 @@ public final class OneBotCommandHandler {
         if (settings.getOneBot().getProfileCommand().isEnabled()) {
             Match profileMatch = matchPrefix(raw, settings.getOneBot().getProfileCommand().getAliases());
             if (profileMatch != null) {
-                if (!BotCoordination.allows(settings.getBot(), client,
-                        BotSettings.Capability.COMMANDS, message.getPlatform())) {
+                CommandBindingArbiter.Route route = CommandBindingArbiter.route(settings.getBot(), client, message);
+                if (route == CommandBindingArbiter.Route.SKIP) {
                     return true;
                 }
                 String requestedPlayer = profileMatch.remaining.trim();
                 if (!requestedPlayer.isEmpty() && !TextUtil.isValidPlayerName(requestedPlayer)) {
-                    reply(message, settings.getOneBot().getProfileCommand().getUsage(), null, null);
+                    if (route.mayReplyDirectly()) {
+                        reply(message, settings.getOneBot().getProfileCommand().getUsage(), null, null);
+                    }
                 } else if (!isCoolingDown(message, "profile")) {
-                    handleProfile(message, requestedPlayer.isEmpty() ? null : requestedPlayer);
+                    final String player = requestedPlayer.isEmpty() ? null : requestedPlayer;
+                    whenArbitrated(message, route, "profile", player,
+                            () -> handleProfile(message, player));
                 }
                 return true;
             }
         }
 
+        return false;
+    }
+
+    /**
+     * Runs a binding-dependent command once cross-platform arbitration decides this platform should answer
+     * (see {@link CommandBindingArbiter}); classic routes run immediately.
+     */
+    private void whenArbitrated(final GroupMessage message,
+                                CommandBindingArbiter.Route route,
+                                String commandKey,
+                                final String requestedPlayer,
+                                final Runnable action) {
+        if (route == CommandBindingArbiter.Route.NORMAL) {
+            action.run();
+            return;
+        }
+        String key = commandKey + '\u0000' + (requestedPlayer == null ? "" : requestedPlayer);
+        bindingArbiter.decideAfterLookup(route, message.getPlatform(), key,
+                () -> bindingService.findAllByQqId(message.getBindingId()),
+                bindings -> ownsRequestedPlayer(bindings, requestedPlayer))
+                .thenAccept(shouldRun -> {
+                    if (shouldRun.booleanValue()) {
+                        action.run();
+                    }
+                }).exceptionally(throwable -> {
+                    platform.error("Failed to coordinate cross-platform command reply", FutureUtil.unwrap(throwable));
+                    return null;
+                });
+    }
+
+    private static boolean ownsRequestedPlayer(List<BindingRecord> bindings, String requestedPlayer) {
+        if (requestedPlayer == null) {
+            return true;
+        }
+        for (BindingRecord binding : bindings) {
+            if (binding != null && requestedPlayer.equals(binding.getPlayerName())) {
+                return true;
+            }
+        }
         return false;
     }
 

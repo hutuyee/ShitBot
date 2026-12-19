@@ -36,6 +36,20 @@ public final class BotCoordination {
         return settings.shouldReplyBind(platform, connectedPredicate(client));
     }
 
+    /**
+     * Whether binding-dependent commands use the cross-platform binding fallback: with
+     * {@code commands: priority} in {@code both} mode, an unbound sender on the primary platform is handed
+     * to the secondary platform when the secondary has a binding for the same message. Both adapters only see
+     * the same plain-text command when the official bot receives all group messages.
+     */
+    public static boolean usesBindingFallback(BotSettings settings, String platform) {
+        return settings != null
+                && settings.getMode() == BotSettings.Mode.BOTH
+                && settings.getCoordination(BotSettings.Capability.COMMANDS) == BotSettings.CoordinationMode.PRIORITY
+                && settings.isPlatformEnabled(platform)
+                && settings.receivesAllOfficialGroupMessages();
+    }
+
     public static List<String> filterProactiveTargets(BotSettings settings,
                                                       BotClient client,
                                                       List<String> targetGroups,
